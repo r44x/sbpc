@@ -54,14 +54,16 @@ int main(void)
     CHECK(o.set.widescreen);
     overlay_items(&o, items, &title, &first);
     CHECK(strstr(items[3], "16:9") != NULL);
-    o.game_hz = 50;                                        /* Frame rate: the game's own, or 60 Hz */
+    o.game_hz = 50;                                        /* Frame rate: 60 Hz by default, or the game's own */
     overlay_items(&o, items, &title, &first);
-    CHECK(strstr(items[4], "Original (50 Hz)") != NULL);
+    CHECK(o.set.hz60 && strstr(items[4], "< 60 Hz >") != NULL);
     overlay_key(&o, OV_DOWN);
     overlay_key(&o, OV_RIGHT);
-    CHECK(o.set.hz60);
+    CHECK(!o.set.hz60);
     overlay_items(&o, items, &title, &first);
-    CHECK(strstr(items[4], "60 Hz") != NULL);
+    CHECK(strstr(items[4], "Original (50 Hz)") != NULL);
+    overlay_key(&o, OV_RIGHT);
+    CHECK(o.set.hz60);
     o.game_hz = 60;                                        /* a 60 Hz disc: fixed, left/right does nothing */
     o.changed = false;
     overlay_key(&o, OV_LEFT);

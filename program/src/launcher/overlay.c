@@ -20,7 +20,7 @@ void settings_defaults(play_settings *s)
     s->vsync = true;
     s->widescreen = false;
     s->scale = SCALE_SHARP;
-    s->hz60 = false;
+    s->hz60 = true;    /* Europe at 60 Hz: smooth, and the speed the game was made for */
     s->master = s->music = s->sfx = 100;
     s->ports = PORTS_AUTO;
 }
@@ -41,7 +41,7 @@ void settings_load(play_settings *s, const config *c)
     s->vsync = get_int(c, "video_vsync", 1, 0, 1) != 0;
     s->widescreen = get_int(c, "video_widescreen", 0, 0, 1) != 0;
     s->scale = get_int(c, "video_scale", SCALE_SHARP, 0, SCALE_COUNT - 1);
-    s->hz60 = get_int(c, "video_framerate", 0, 0, 1) != 0;
+    s->hz60 = get_int(c, "video_framerate", 1, 0, 1) != 0;
     s->master = get_int(c, "audio_master", 100, 0, 100);
     s->music = get_int(c, "audio_music", 100, 0, 100);
     s->sfx = get_int(c, "audio_sfx", 100, 0, 100);

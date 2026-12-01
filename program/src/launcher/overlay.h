@@ -15,7 +15,7 @@ typedef struct {
     bool fullscreen, vsync;
     bool widescreen;             /* experimental: 16:9 by drawing more of the background and sprites */
     int scale;                   /* scale_mode */
-    bool hz60;                   /* frame rate: false = the game's own (50 Hz in Europe), true = 60 Hz */
+    bool hz60;                   /* frame rate: true = 60 Hz (default), false = the game's own (50 Hz in Europe) */
     int master, music, sfx;      /* volume, 0-100 */
     int ports;                   /* controller layout: PORTS_* (saturn.h) */
 } play_settings;

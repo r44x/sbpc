@@ -68,12 +68,12 @@
       "id": "framerate",
       "label": "Frame Rate",
       "group": "Video",
-      "help": "Only changes the European disc, which runs at 50 Hz: 60 Hz makes it smooth and plays it at the speed it was made for. The other versions always run at 60 Hz.",
+      "help": "Only changes the European disc, which runs at 50 Hz: 60 Hz (the default) makes it smooth and plays it at the speed it was made for; Original keeps the console's own 50 Hz. The other versions always run at 60 Hz.",
       "choices": [
-        { "label": "Original", "set": { "video_framerate": "0" } },
-        { "label": "60 Hz", "set": { "video_framerate": "1" } }
+        { "label": "60 Hz", "set": { "video_framerate": "1" } },
+        { "label": "Original (50 Hz)", "set": { "video_framerate": "0" } }
       ],
-      "defaults": { "video_framerate": "0" }
+      "defaults": { "video_framerate": "1" }
     },
     {
       "id": "vsync",
