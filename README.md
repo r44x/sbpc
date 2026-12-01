@@ -1,5 +1,7 @@
 # SBPC: Saturn Bomberman on PC
 
+<a href="https://recomplauncher.com/game/sbpc"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Play *Saturn Bomberman* natively on Windows and Linux. SBPC recompiles the game's own code into native code **on your PC, from your own disc**, with no BIOS file needed. This repository contains no game data.
 
 > SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. *Saturn Bomberman* is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega.
@@ -15,7 +17,7 @@ How it works, known gaps and next steps are in [program/docs/DESIGN.md](program/
 
 ## Download
 
-Releases are on the [Releases page](https://github.com/r44x/sbpc/releases): a zip for Windows (x64, nothing to install; a portable zip keeps everything next to `sbpc.exe`) and an AppImage for Linux (x86-64; make it executable and run it). They contain no game data.
+Releases are on the [Releases page](https://github.com/r44x/sbpc/releases): a zip for Windows (x64, nothing to install; a portable zip keeps everything next to `sbpc.exe`) and an AppImage for Linux (x86-64; make it executable and run it), plus the same Linux build as a tarball. They contain no game data. [RecompLauncher](https://recomplauncher.com/game/sbpc) installs, sets up and updates SBPC for you: pick your disc and press Play.
 
 ## What you need
 
@@ -58,15 +60,15 @@ The build puts `sbpc` (`sbpc.exe`) and its compiler, `sbpc-tcc`, in `builds/`. R
 
 | Saturn | Keyboard | Gamepad |
 |---|---|---|
-| D-pad | Arrow keys | D-pad or left stick |
-| A / B / C | Z / X / C | bottom / right face buttons, right shoulder |
-| X / Y / Z | A / S / D | left / top face buttons, left shoulder |
-| L / R | Q / E | triggers |
+| D-pad | W / A / S / D | D-pad or left stick |
+| A / B / C | H / J / K | A (cross) / B (circle) / RB (R1) |
+| X / Y / Z | Y / U / I | X (square) / Y (triangle) / RT (R2) |
+| L / R | 6 / 8 | LB (L1) / LT (L2) |
 | Start | Enter | Start |
 
 The keyboard and the first gamepad are player 1; each extra gamepad is the next player. Rebind under **F1 → Input**.
 
-The recompiled games, settings and logs live in `recompiled/`. A copy of `sbpc` outside this folder layout uses `%APPDATA%\SBPC` on Windows or `~/.local/share/sbpc` on Linux instead, and `--portable` keeps them in `data/` next to the program.
+The recompiled games, settings and logs live in `recompiled/`. A copy of `sbpc` outside this folder layout uses `%APPDATA%\SBPC` on Windows or `~/.local/share/sbpc` on Linux instead, and `--portable` keeps them in `data/` next to the program, and `--data <folder>` (or RecompLauncher's `RECOMPLAUNCHER_DATA`) puts them in that folder.
 
 ## Command line
 
@@ -74,6 +76,7 @@ The recompiled games, settings and logs live in `recompiled/`. A copy of `sbpc` 
 sbpc --cli scan <folder>          # identify every disc in a folder
 sbpc --cli identify <disc>        # details of one disc (.cue or .chd)
 sbpc --cli generate <disc>        # recompile without playing
+sbpc --cli prepare --game=<disc>  # the same, with progress lines (RecompLauncher's setup step)
 sbpc --cli extract <x.chd> <out.cue>  # convert a CHD to cue/bin
 sbpc --cli boot <disc> 600 --screenshot   # run headless for 600 frames
 sbpc --cli help                   # everything else

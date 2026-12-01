@@ -4,8 +4,9 @@
 
 Writes <out>/SBPC-<version>-windows-x64.zip (data in %APPDATA%\\SBPC) and
 <out>/SBPC-<version>-windows-x64-portable.zip (adds portable.txt: data next to sbpc.exe). Both hold
-sbpc.exe, sbpc-cli.exe, sbpc-tcc.exe, tcc/, LICENSE, the bundled parts' licences and a README from
-program/packaging/windows (@VERSION@ and @TCC_COMMIT@ filled in). No game data is ever involved.
+sbpc.exe, sbpc-cli.exe, sbpc-tcc.exe, tcc/, LICENSE, the bundled parts' licences, a README from
+program/packaging/windows (@VERSION@ and @TCC_COMMIT@ filled in) and recomplauncher.json (RecompLauncher's
+setup and settings for SBPC, from program/packaging). No game data is ever involved.
 Used by .github/workflows/release.yml; also runs by hand."""
 import os
 import subprocess
@@ -39,6 +40,7 @@ def files(build):
             full = os.path.join(dirpath, n)
             out.append(('tcc/' + os.path.relpath(full, tcc).replace(os.sep, '/'), full))
     out += [('LICENSE', os.path.join(ROOT, 'LICENSE')),
+            ('recomplauncher.json', os.path.join(ROOT, 'program', 'packaging', 'recomplauncher.json')),
             ('licenses/SDL3/LICENSE.txt', os.path.join(ROOT, 'libs', 'SDL', 'LICENSE.txt')),
             ('licenses/TinyCC/COPYING', os.path.join(ROOT, 'libs', 'tinycc', 'COPYING')),
             ('licenses/Half Eighties/OFL.txt', os.path.join(ROOT, 'libs', 'half-eighties', 'OFL.txt'))]

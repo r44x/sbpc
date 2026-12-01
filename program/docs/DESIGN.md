@@ -32,6 +32,7 @@ SBPC/
 
 | How SBPC runs | Data folder | Built games |
 |---|---|---|
+| Given one: `--data <folder>`, else `RECOMPLAUNCHER_DATA` (RecompLauncher's `{data}`); wins over portable mode | that folder | `generated/` |
 | From `SBPC/builds` (repository layout: `libs/` and `games/` beside it) | `SBPC/recompiled` | directly in it |
 | Windows, anywhere else | `%APPDATA%\SBPC` | `generated\` |
 | Linux, anywhere else (AppImage included) | `$XDG_DATA_HOME/sbpc`, else `~/.local/share/sbpc` | `generated/` |
@@ -204,7 +205,7 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 
 ## 10. Game window and overlay
 
-**Game window** (`play.c`): the picture at 4:3 (16:9 with widescreen), SCSP output through SDL's audio stream (44.1 kHz stereo, at most about 100 ms queued), paced to 60 Hz (50 Hz for PAL). Software VDP1/VDP2 at native resolution, then GPU scaling: Sharp (nearest), Smooth (linear), Integer, Stretch, Sharp bilinear (a whole-number nearest upscale into a render target, then linear for the fractional step). Every session's pad input is recorded to `<logs>/input.rec` (section 12).
+**Game window** (`play.c`): the picture at 4:3 (16:9 with widescreen), SCSP output through SDL's audio stream (44.1 kHz stereo, at most about 100 ms queued), paced to 60 Hz (50 Hz for PAL) by its own timer. While the window can't be seen (hidden, minimised, occluded) or a present blocks for 3+ frames (a compositor holding an unseen window, as on a Linux virtual desktop switch), it draws only every 250 ms for the next 500 ms, so the game keeps its speed; a present is also how the compositor reports the window visible again. Started with `RECOMPLAUNCHER_MODE=bigpicture`, it opens full screen. Software VDP1/VDP2 at native resolution, then GPU scaling: Sharp (nearest), Smooth (linear), Integer, Stretch, Sharp bilinear (a whole-number nearest upscale into a render target, then linear for the fractional step). Every session's pad input is recorded to `<logs>/input.rec` (section 12).
 
 **No frame interpolation**, on purpose: a prototype redrew each VDP1 list with positions blended from the previous one, but in USA battles only 1 of ~26 matched sprites moved between frames (sprites move about a pixel at a time, arenas don't scroll), so there was nothing to blend. Real smoothness would need sprites drawn at a higher internal resolution.
 
@@ -218,9 +219,9 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 
 **Controls:**
 - **Players:** player 1 = keyboard + first gamepad, player N = gamepad N (connection order, hot-plug), up to the game's limit of 10; extra pads are listed as unused. The left stick also works as the d-pad. A `gamecontrollerdb.txt` next to the executable or in the data folder is loaded if present. Multitaps are emulated automatically (section 8).
-- **Gamepad:** Saturn layout. A, B, C on the bottom-row and right face buttons; X, Y, Z on the left and top face buttons and a shoulder; L and R on the triggers; Start is Start. In the overlay: d-pad, A = OK, B or Start = back.
-- **Keyboard (P1):** arrows; Z, X, C = A, B, C; A, S, D = X, Y, Z; Q, E = L, R; Enter = Start; F1 overlay; F11 fullscreen. In the overlay: arrows, Enter/Z = OK, Esc/X/Backspace = back.
-- **Rebinding:** overlay → Input → Rebind keyboard / gamepads asks for each Saturn button (Esc or Back keeps the current one); Reset bindings restores the defaults. Stored as `key_<button>=<SDL scancode name>` and `pad_<button>=<SDL button name, or +axis / -axis>`.
+- **Gamepad:** d-pad or left stick; A/cross, B/circle, RB/R1 = A, B, C; X/square, Y/triangle, RT/R2 = X, Y, Z; LB/L1 = L, LT/L2 = R; Start is Start. In the overlay: d-pad, A = OK, B or Start = back.
+- **Keyboard (P1):** W, A, S, D = d-pad; H, J, K = A, B, C; Y, U, I = X, Y, Z; 6, 8 = L, R; Enter = Start; F1 overlay; F11 fullscreen. In the overlay: arrows or the d-pad keys, Enter or the A key = OK, Esc, Backspace or the B key = back.
+- **Rebinding:** overlay → Input → Rebind keyboard / gamepads asks for each Saturn button (Esc or Back keeps the current one); Reset bindings restores the defaults. Stored as `key_<button>=<SDL scancode name>` and `pad_<button>=<SDL button name, or +axis / -axis>`. Only rebound buttons are written (a missing key = the default), so new defaults reach everyone else; a stored layout equal to 0.1.0's defaults (arrows, ZXC, ASD, QE; shoulders on C and Z, triggers on L and R) counts as unset.
 
 ## 11. Quality, CI and releases
 
@@ -235,11 +236,18 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 
 **Releases** (`.github/workflows/release.yml`), on a `v*` tag push, or by hand from Actions (with a tag: rebuild that tag's downloads; without: a test build that publishes nothing):
 - **Windows:** MSVC Release with the C runtime linked in (`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`, so no Visual C++ runtime is needed), tests, then `program/scripts/package_windows.py` makes `SBPC-<version>-windows-x64.zip` (data in `%APPDATA%\SBPC`) and `SBPC-<version>-windows-x64-portable.zip` (adds `portable.txt`). README texts and `portable.txt` live in `program/packaging/windows` (version and TinyCC commit filled in). A start-up check runs on each zip.
-- **Linux:** `SBPC-<version>-x86_64.AppImage`, built on Ubuntu 22.04 (glibc 2.35+). SDL is static and loads X11, Wayland and audio at run time, so the AppImage carries no libraries; it holds `sbpc`, `sbpc-tcc`, `tcc/`, the licences, a desktop file and the icon. Linux has no separate `sbpc-cli`: `sbpc` takes `--cli` itself. A start-up check runs on it.
+- **Linux:** `SBPC-<version>-linux-x86_64.AppImage` and `SBPC-<version>-linux-x86_64.tar.gz` (the same folder under one top folder), built on Ubuntu 22.04 (glibc 2.35+). SDL is static and loads X11, Wayland and audio at run time, so neither carries libraries; they hold `AppRun` (a link to `usr/bin/sbpc`), `sbpc`, `sbpc-tcc`, `tcc/`, the licences, a desktop file, the icon and `recomplauncher.json`. Linux has no separate `sbpc-cli`: `sbpc` takes `--cli` itself. Start-up checks run on the AppImage, on it unpacked the way RecompLauncher runs it (`APPIMAGE` unset, from another folder, `--data`), and on the tarball.
 - **Publish:** `SHA256SUMS.txt`, and everything attached to the release. If the release doesn't exist yet it's created: a full release for a plain version tag (`v0.1.0`), a pre-release for a tag with a suffix (`v0.2.0-rc1`).
-- Every download carries the licences of the bundled parts (SDL3 zlib, TinyCC LGPL 2.1 with its exact source commit, Half Eighties OFL) and the not-affiliated notice.
+- Every download carries `program/packaging/recomplauncher.json` at its top (see RecompLauncher below), the licences of the bundled parts (SDL3 zlib, TinyCC LGPL 2.1 with its exact source commit, Half Eighties OFL) and the not-affiliated notice.
 
-**Targets:** x86-64 Windows and Linux. ARM64 Linux is best effort. No telemetry.
+**Targets:** x86-64 Windows and Linux. ARM64 Linux is best effort. No telemetry, no network access and no self-update.
+
+**RecompLauncher** ([elripalda/RecompLauncher](https://github.com/elripalda/RecompLauncher), docs/DEVELOPERS.md is its standard; SBPC's catalog id is `sbpc`). `program/packaging/recomplauncher.json` (checked against its schema) tells the launcher:
+- **Setup:** one input, the player's `.cue` or `.chd` (no `check`: no file name is in the top folder of every version, and the schema's `iso9660` takes one; the launcher matches by name and SBPC's step refuses a wrong disc with the reason). No `dumps`: the schema's dump is one file's CRC32, which doesn't map onto multi-track cue/bin sets or CHDs.
+- **Setup step:** `sbpc --data {data} --cli prepare --game=<disc>` builds like Build & Play, printing `progress <0..1> <text>` lines, then writes `{data}/prepared.txt` (the version id; removed before a build, so a build cut short never looks finished; `done`). An unchanged build prints `progress 1 Already built`. With `keeps_copy`, the launcher may run it without the disc: it rebuilds the prepared version from SBPC's own copy. On Windows, `sbpc.exe` (a GUI program) keeps output that already goes to a pipe or file instead of attaching to a console.
+- **Play:** `sbpc --data {data} --play built` plays the prepared version from its own copy (exit code 3, with a message in the manifest, when there's none).
+- **Settings** in `{data}/sbpc.ini` (video, audio, ports, keyboard bindings), `saves` = that file (the game has no saves), `logs` folder, Windows 10 / glibc 2.35.
+- Under the launcher on Linux the AppImage is unpacked and `APPIMAGE` is unset; everything SBPC writes goes to `{data}`, nothing next to the program.
 
 ## 12. Developer tools
 

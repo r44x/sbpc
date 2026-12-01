@@ -1,0 +1,157 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "SBPC",
+  "repo": "r44x/sbpc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Saturn Bomberman disc (USA, Europe, Japan or the Japanese demo): pick the .cue file with its .bin tracks beside it, or a .chd.",
+      "formats": [{ "type": "file", "extensions": ["cue", "chd"] }]
+    }
+  ],
+  "prepare": {
+    "program": ["sbpc.exe", "SBPC-linux-x86_64.AppImage", "usr/bin/sbpc"],
+    "args": ["--data", "{data}", "--cli", "prepare", "--game={input:game}"],
+    "label": "Recompiling the game from your disc",
+    "done": ["{data}/prepared.txt"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["sbpc.exe", "SBPC-linux-x86_64.AppImage", "usr/bin/sbpc"],
+    "args": ["--data", "{data}", "--play", "built"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/sbpc.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Full Screen",
+      "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video_fullscreen": "0" } },
+        { "label": "On", "set": { "video_fullscreen": "1" } }
+      ],
+      "defaults": { "video_fullscreen": "0" }
+    },
+    {
+      "id": "scale",
+      "label": "Scaling",
+      "group": "Video",
+      "help": "How the Saturn's picture is enlarged. Sharp keeps hard pixels; Sharp bilinear keeps them even at any size.",
+      "choices": [
+        { "label": "Sharp", "set": { "video_scale": "0" } },
+        { "label": "Smooth", "set": { "video_scale": "1" } },
+        { "label": "Integer", "set": { "video_scale": "2" } },
+        { "label": "Stretch", "set": { "video_scale": "3" } },
+        { "label": "Sharp bilinear", "set": { "video_scale": "4" } }
+      ],
+      "defaults": { "video_scale": "0" }
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen (16:9)",
+      "group": "Video",
+      "help": "Experimental: shows more of the stage at the sides. Off is the console's own 4:3 picture.",
+      "choices": [
+        { "label": "Off", "set": { "video_widescreen": "0" } },
+        { "label": "On", "set": { "video_widescreen": "1" } }
+      ],
+      "defaults": { "video_widescreen": "0" }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Video",
+      "choices": [
+        { "label": "On", "set": { "video_vsync": "1" } },
+        { "label": "Off", "set": { "video_vsync": "0" } }
+      ],
+      "defaults": { "video_vsync": "1" }
+    },
+    {
+      "id": "master",
+      "label": "Volume",
+      "group": "Audio",
+      "slider": { "key": "audio_master", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "audio_master": "100" }
+    },
+    {
+      "id": "music",
+      "label": "Music",
+      "group": "Audio",
+      "slider": { "key": "audio_music", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "audio_music": "100" }
+    },
+    {
+      "id": "sfx",
+      "label": "Sound Effects",
+      "group": "Audio",
+      "slider": { "key": "audio_sfx", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
+      "defaults": { "audio_sfx": "100" }
+    },
+    {
+      "id": "ports",
+      "label": "Controller Ports",
+      "group": "Controls",
+      "help": "Auto plugs in multitaps as more controllers connect. Players 9 and 10 need two multitaps and the game's Wide stage.",
+      "choices": [
+        { "label": "Auto", "set": { "input_ports": "0" } },
+        { "label": "Direct", "set": { "input_ports": "1" } },
+        { "label": "Multitap 1", "set": { "input_ports": "2" } },
+        { "label": "Multitap 2", "set": { "input_ports": "3" } },
+        { "label": "Two multitaps", "set": { "input_ports": "4" } }
+      ],
+      "defaults": { "input_ports": "0" }
+    },
+    {
+      "id": "keys",
+      "label": "Keyboard",
+      "group": "Controls",
+      "help": "Player 1's keys. F1 opens the in-game menu, where gamepads can be rebound too.",
+      "bindings": {
+        "max": 1,
+        "actions": [
+          { "label": "Up", "key": "key_up" },
+          { "label": "Down", "key": "key_down" },
+          { "label": "Left", "key": "key_left" },
+          { "label": "Right", "key": "key_right" },
+          { "label": "A", "key": "key_a" },
+          { "label": "B", "key": "key_b" },
+          { "label": "C", "key": "key_c" },
+          { "label": "X", "key": "key_x" },
+          { "label": "Y", "key": "key_y" },
+          { "label": "Z", "key": "key_z" },
+          { "label": "L", "key": "key_l" },
+          { "label": "R", "key": "key_r" },
+          { "label": "Start", "key": "key_start" }
+        ]
+      },
+      "defaults": {
+        "key_up": "W", "key_down": "S", "key_left": "A", "key_right": "D",
+        "key_a": "H", "key_b": "J", "key_c": "K", "key_x": "Y", "key_y": "U", "key_z": "I",
+        "key_l": "6", "key_r": "8", "key_start": "Return"
+      }
+    }
+  ],
+  "saves": ["{data}/sbpc.ini"],
+  "folders": {
+    "game": [{ "path": "{data}/generated" }],
+    "logs": [{ "path": "{data}/logs" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open Logs", "open": "logs" }
+  ],
+  "exit_codes": {
+    "3": "The recompiled game wasn't found. Press Set Up Again on the game's page and pick your disc."
+  },
+  "system": {
+    "windows": { "version": "10" },
+    "linux": { "glibc": "2.35" }
+  }
+}
