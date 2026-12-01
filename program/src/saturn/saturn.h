@@ -183,6 +183,7 @@ typedef struct saturn {
     int field_parity;
     int wide_extra;           /* widescreen: extra pixels drawn left and right of a 320/352 picture (0 = off) */
     int render_extra;         /* what the last saturn_render() actually added per side (0 in hi-res/8-bit modes) */
+    uint64_t monitor_seen;    /* widescreen: the last frame NBG0 was hidden behind the Bomber Stadium monitor + 1 */
     int fb_xoff[2];           /* the widescreen shift frame buffer i was drawn with: switching 4:3/16:9 while the
                                  game is paused (overlay open) must not move the sprites already drawn */
     bool fb_erase_pending;    /* FBCR erase request (manual erase/write mode) */

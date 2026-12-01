@@ -117,6 +117,9 @@ static bool g_cell_cc;
  * code of the last dot nbg_pixel() read, for SFPRMD's per-cell and per-dot modes. */
 static bool g_cell_spr;
 static uint32_t g_dot;
+/* The pattern name (cell) of the last dot nbg_pixel() looked at, transparent or not; bitmaps: CELL_NONE. */
+#define CELL_NONE 0xFFFFFFFFu
+static uint32_t g_cell_pn;
 
 /* Returns false when the pixel is transparent; *prio_extra unused. */
 static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col)
@@ -130,6 +133,7 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
 
     g_cell_cc = false;
     g_cell_spr = false;
+    g_cell_pn = CELL_NONE;
     if (n->bitmap) {
         sx &= n->bmw - 1; sy &= n->bmh - 1;
         uint32_t pix = (uint32_t)(sy * n->bmw + sx);
@@ -169,6 +173,7 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
         cy = (py % 512) % cw;
         if (!n->two_word) {
             uint16_t t = vw(m, pn);
+            g_cell_pn = t;
             g_cell_cc = (n->supp & 0x100) != 0;
             g_cell_spr = (n->supp & 0x200) != 0;
             paladdr = ccn == 0 ? (uint32_t)(((t & 0xF000) >> 12) | ((n->supp & 0xE0) >> 1)) : (uint32_t)((t & 0x7000) >> 8);
@@ -183,6 +188,7 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
             }
         } else {
             uint16_t t1 = vw(m, pn), t2 = vw(m, pn + 2);
+            g_cell_pn = (uint32_t)t1 << 16 | t2;
             g_cell_cc = (t1 & 0x1000) != 0;
             g_cell_spr = (t1 & 0x2000) != 0;
             chara = t2 & 0x7FFF;
@@ -441,6 +447,79 @@ static bool sprite_window(const saturn *m, int sx, int sy, bool hires)
     return (fb[((size_t)sy * 512 + fx) * 2] & 0x80) != 0;
 }
 
+/* ---- widescreen edge mirroring ----------------------------------------------------------------------
+ * In 16:9 a background layer draws on past the 4:3 picture, but many pictures simply end: the title's city,
+ * the Normal Game stage's castle (its wall meets a 13-pixel strip of animated water on both sides). Where a
+ * layer shows no picture from the screen's edge inward and its picture is solid where it ends, the rest of the
+ * side shows that picture mirrored at its edge, so nothing ends in a sharp cut. No picture: transparent, one flat
+ * colour, or only the few cells (pattern names, up to 6) the screen's outermost 8 columns use, like the water's
+ * animated cells; a picture can also start with a flat border column (a dark leftmost cell, which a TV's
+ * overscan hides). Left as they are: sparse layers (soft blocks, pots, explosions: under 30% of lines drawn at
+ * their edge) and patterned sides (an arena's walls, the menus' bomb wallpaper: more than 6 cells at the edge,
+ * or the same cells carry on into the picture; a strip of filler cells wider than 16 pixels is a backdrop of
+ * its own). Windows are still tested at the real position. */
+#define MIRROR_NONE (-100000)
+#define FILL_CELLS 6
+#define FILL_COLUMNS 8
+#define FILL_CELL_RUN 16
+
+/* Picture lines in column gx (every other line): 0 when the column is no picture (transparent, one flat colour,
+ * or only cells from fill[0..nfill)), else how many of its lines are drawn. nfill < 0: just count them. */
+static int column_picture(const saturn *m, const nbg *n, int gx, int H, const uint32_t *fill, int nfill)
+{
+    uint32_t c, first = 0;
+    int k = 0, other = 0, samples = 0;
+    bool flat = true;
+    for (int y = 0; y < H; y += 2) {
+        bool on = nbg_pixel(m, n, gx, y, &c);
+        int j = 0;
+        samples++;
+        while (j < nfill && fill[j] != g_cell_pn) j++;
+        if (j == nfill || nfill <= 0) other++;   /* not a filler cell */
+        if (!on) continue;
+        if (!first) first = c;
+        else if (c != first) flat = false;
+        k++;
+    }
+    /* filler cells on at least 90% of the lines: the rest may be a stage's roof corner above the water */
+    return nfill >= 0 && (flat || (nfill > 0 && other * 10 <= samples)) ? 0 : k;
+}
+
+/* The layer's picture edge on one side (dir -1 left, +1 right), or MIRROR_NONE: scanning in from the screen
+ * edge, the first column with a picture in it, when the picture is solid there. */
+static int mirror_edge(const saturn *m, const nbg *n, int W, int H, int ext, int dir)
+{
+    int outer = dir < 0 ? -ext : W + ext - 1, e, samples = (H + 1) / 2, dense = 0, nfill = 0, ncell = 0, total = 0;
+    uint32_t fill[FILL_CELLS], cell[32], count[32] = {0}, c;
+    for (int x = 0; x < FILL_COLUMNS && !n->bitmap; x++)   /* the outermost cells: what "no picture" is here */
+        for (int y = 0; y < H; y += 2) {
+            int j = 0;
+            nbg_pixel(m, n, outer - dir * x, y, &c);
+            total++;
+            while (j < ncell && cell[j] != g_cell_pn) j++;
+            if (j == ncell && ncell < 32) cell[ncell++] = g_cell_pn;
+            if (j < 32) count[j]++;
+        }
+    for (int j = 0; j < ncell; j++)   /* the cells that make up at least 5% of it; more than 6: a pattern */
+        if (count[j] * 20 >= (uint32_t)total) {
+            if (nfill == FILL_CELLS) { nfill = 0; break; }
+            fill[nfill++] = cell[j];
+        }
+    if (column_picture(m, n, outer, H, fill, nfill)) return MIRROR_NONE;   /* the side is drawn */
+    for (e = 1; e <= ext + 8; e++)
+        if (column_picture(m, n, outer - dir * e, H, fill, nfill)) break;
+    if (e > ext + 8) return MIRROR_NONE;   /* the layer isn't there, or its cells carry on into the picture */
+    if (nfill && e > FILL_CELL_RUN) {   /* a strip of filler cells: only a narrow one (the stage's water), not a */
+        int flat_run = 1;               /* wide backdrop of its own (an arena's wall, ~38 pixels in the side) */
+        while (flat_run < e && !column_picture(m, n, outer - dir * flat_run, H, fill, 0)) flat_run++;
+        if (flat_run < e) return MIRROR_NONE;
+    }
+    e = outer - dir * e;
+    for (int i = 0; i < 8; i++)
+        dense += column_picture(m, n, e - dir * i, H, fill, -1);
+    return dense * 10 >= samples * 8 * 3 ? e : MIRROR_NONE;
+}
+
 void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
 {
     uint16_t tvmd = rg(m, 0x00);
@@ -477,6 +556,35 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
         }
     }
 
+    /* Bomber Stadium monitor (Battle Game setup, rules, character and stage select): the theme park (NBG0, a
+     * 320-pixel picture, scrolled up 32) is hidden inside window 1, the monitor at x 16-303, y 16-207. In 16:9
+     * the park is shown 4/3 larger around the screen's centre, so its own picture fills the width. When the
+     * game drops the window to zoom out to the full park, the park eases back to 1:1 over 60 frames, as the
+     * game slides it into place. */
+    int park_zoom = 65536;      /* NBG0 source step per screen pixel, 16.16 (65536 = 1:1) */
+    bool ext_fill = true;
+    {   /* developer: SBPC_WIDE_PLAIN=1 turns the mirroring and this zoom off, for before/after pictures */
+        static int plain = -1;
+        if (plain < 0) plain = getenv("SBPC_WIDE_PLAIN") != NULL;
+        if (plain) ext_fill = false;
+    }
+    if (ext && ext_fill && bg[0].on) {
+        bool behind = (wr.ctl[0] & 0x0F) == 0x08 && wr.x0[1] == 16 && wr.x1[1] == 303 && wr.y0[1] == 16 && wr.y1[1] == 207;
+        if (behind) m->monitor_seen = m->frame + 1;
+        if (m->monitor_seen && m->frame + 1 - m->monitor_seen < 60) {
+            double t = (double)(m->frame + 1 - m->monitor_seen) / 60.0;
+            park_zoom = (int)(65536.0 / (1.0 + (1.0 - t) / 3.0));
+        }
+    }
+    int mir_lo[4], mir_hi[4];   /* per layer: the picture edges to mirror at, or MIRROR_NONE */
+    for (int i = 0; i < 4; i++) {
+        mir_lo[i] = mir_hi[i] = MIRROR_NONE;
+        if (ext && ext_fill && bg[i].on && !(i == 0 && park_zoom != 65536)) {
+            mir_lo[i] = mirror_edge(m, &bg[i], W, H, ext, -1);
+            mir_hi[i] = mirror_edge(m, &bg[i], W, H, ext, 1);
+        }
+    }
+
     for (int y = 0; y < H; y++) {
         uint32_t back = rgb555(vw(m, per_line ? bkaddr + (uint32_t)y * 2 : bkaddr));
         for (int x = 0; x < OW; x++) {
@@ -495,7 +603,17 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
                 /* special priority can only raise the layer by one (LSB) */
                 if (!bg[i].on || bg[i].prio == 0 || (bg[i].prio | (bg[i].sprmode ? 1 : 0)) < best2) continue;
                 if (windows && win_hidden(&wr, wr.ctl[i], gx, y, sw)) continue;
-                if (!nbg_pixel(m, &bg[i], gx, y, &c)) continue;
+                {   /* past a picture's edge in the 16:9 sides: its mirror image (also over a flat border
+                     * column of up to 8 pixels inside the 4:3 picture, which overscan would hide) */
+                    int sx = gx, sy = y;
+                    if (mir_lo[i] != MIRROR_NONE && gx < mir_lo[i] && gx < 8) sx = 2 * mir_lo[i] - 1 - gx;
+                    else if (mir_hi[i] != MIRROR_NONE && gx > mir_hi[i] && gx >= W - 8) sx = 2 * mir_hi[i] + 1 - gx;
+                    if (i == 0 && park_zoom != 65536) {   /* the Bomber Stadium park, larger (see above) */
+                        sx = W / 2 + (int)(((int64_t)(gx - W / 2) * park_zoom) >> 16);
+                        sy = H / 2 + (int)(((int64_t)(y - H / 2) * park_zoom) >> 16);
+                    }
+                    if (!nbg_pixel(m, &bg[i], sx, sy, &c)) continue;
+                }
                 pr = layer_prio(&bg[i]);
                 if (pr == 0) continue;
                 if (pr >= best) {

@@ -85,6 +85,11 @@ def scenarios():
         'battle-wide': (5400, 600, 3000, lambda fam: route(fam, 'battle') + play_pattern(4200, 5400),
                         {'SBPC_WIDE': '53'}, None),
         'master': (8000, 300, 1200, lambda fam: route(fam, 'master') + play_pattern(4200, 8000), {}, None),
+        # 16:9 on the other modes too: the title, Normal Game and Master Game sides (mirrored picture edges)
+        'normal-wide': (5400, 600, 1200, lambda fam: route(fam, 'normal') + play_pattern(4000, 5400),
+                        {'SBPC_WIDE': '53'}, None),
+        'master-wide': (5400, 600, 1200, lambda fam: route(fam, 'master') + play_pattern(4200, 5400),
+                        {'SBPC_WIDE': '53'}, None),
         # PAL discs at 60 Hz, the game window's default for them (Video -> Frame rate)
         'battle-60hz': (8000, 300, 1200, lambda fam: route(fam, 'battle') + play_pattern(4200, 8000),
                         {'SBPC_60HZ': '1'}, ['eur']),
