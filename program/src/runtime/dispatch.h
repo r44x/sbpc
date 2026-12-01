@@ -6,8 +6,16 @@
 
 #include <stdbool.h>
 
+#define RT_HOT_SLOTS 256
+#define RT_MAX_MODULES 8
+
 typedef struct {
     sbpc_entry *entries;   /* sorted by addr, merged from all loaded modules */
+    const sbpc_module *modules[RT_MAX_MODULES];   /* loaded modules, in load order (names, disc hash) */
+    int module_count;
+    /* where the interpreter runs: 256-byte blocks (addr) and their instruction counts, an approximate
+     * top list (a busy block takes over a slot whose count ran down); cleared by rt_hot_reset */
+    uint32_t hot_addr[RT_HOT_SLOTS], hot_count[RT_HOT_SLOTS];
     int count;
     uint64_t interp_steps; /* instructions run by the interpreter */
     uint64_t native_calls; /* entries into recompiled code */
@@ -24,6 +32,9 @@ void rt_dispatch_free(rt_dispatch *d);
 /* Adds a module's entry points (later modules win on duplicate addresses). */
 bool rt_dispatch_add(rt_dispatch *d, const sbpc_module *m);
 sbpc_fn rt_dispatch_find(const rt_dispatch *d, uint32_t addr);
+/* The busiest interpreted blocks since the last reset, most first: fills up to max (address, count) pairs. */
+int rt_hot_top(const rt_dispatch *d, uint32_t *addr, uint32_t *count, int max);
+void rt_hot_reset(rt_dispatch *d);
 
 /* Code-check epoch: bump it whenever guest code may have changed (each frame, after DMA/loads). */
 void rt_bump_epoch(void);

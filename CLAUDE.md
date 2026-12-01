@@ -13,6 +13,7 @@ Layout: `SBPC/` is the repository. `program/` is SBPC itself (CMake, src, tests,
 - Windows (MSVC) and Linux must both build. Keep C11 and warning-free under `-Wall -Wextra -Wpedantic` and MSVC `/W4`. Incremental builds only show warnings for recompiled files: check with a clean build (`-DSBPC_WERROR=ON` in a separate build folder).
 - **Version table:** whenever work touches a specific version of the game, show the user the table of all versions with their support percentage (checklist and table in `program/docs/DESIGN.md`, "Supported versions"), updated with what the work changed.
 - The user tests with `SBPC\rebuild.bat` and reads results in the running game. After changes, make sure `rebuild.bat` still works: it locates VS Build Tools with `vswhere`.
+- **Deep test after every change that can affect the game** (recompiler, runtime, machine, sound, video, input): `python program/scripts/deep_test.py --exe-dir <your build folder>` plays all four versions through intro, Normal, Battle, widescreen Battle and Master (and Europe at 60 Hz) and compares them with the accepted baseline (`recompiled/deep-test/report.html`). Health failures are bugs. Every change must be explained: show the user the changed screenshots, and accept (`--accept`) only what the change meant to do.
 
 ## Conventions
 

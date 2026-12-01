@@ -1,6 +1,7 @@
 /* SCSP: the sound chip's registers, timers, interrupts and DMA, the 68000 that runs the sound driver
  * out of sound RAM, the 32 sample-playback slots with their envelope generators, and the effects DSP.
- * Not yet: LFO and FM modulation (the USA driver uses neither).
+ * Every slot has its LFO (pitch and amplitude) and FM through the sound stack; the game's driver uses
+ * neither (the boot report's "SCSP use" counts them), so they follow the SCSP manual and MAME's model.
  *
  * Interrupt sources (SCIEB/SCIPD/SCIRE for the 68000, MCIEB/MCIPD/MCIRE for the SH-2), by bit:
  *   0-2 external, 3 MIDI in, 4 DMA end, 5 CPU (set by writing SCIPD/MCIPD bit 5), 6 timer A,
@@ -62,7 +63,16 @@ static void raise(saturn *m, uint32_t bits)
  * Per slot (16 words): 0 KYONEX(12) KYONB(11) SBCTL SSCTL LPCTL(6-5) PCM8B(4) SA[19:16]; 1 SA[15:0];
  * 2 LSA; 3 LEA; 4 D2R D1R EGHOLD AR; 5 LPSLNK KRS DL RR; 6 STWINH SDIR TL(7-0); 7 modulation;
  * 8 OCT(14-11) FNS(9-0); 9 LFO; 10 ISEL/IMXL; 11 DISDL(15-13) DIPAN(12-8) EFSDL EFPAN.
- * LFO, modulation and the DSP are not modelled yet. */
+ *
+ * LFO (word 9): LFORE(15) holds it at the start, LFOF(14-10) its rate (0.17-159 Hz), PLFOWS(9-8)/PLFOS(7-5)
+ * the pitch waveform and depth, ALFOWS(4-3)/ALFOS(2-0) the amplitude ones. Waveforms: 0 saw, 1 square,
+ * 2 triangle, 3 noise. Pitch depth at full swing, in cents: 0, 7, 13.5, 27, 55, 112, 230, 494; amplitude
+ * depth, in dB of attenuation: 0, 0.4, 0.8, 1.5, 3, 6, 12, 24. Key-on restarts it.
+ *
+ * FM (word 7): MDL(15-12) MDXSL(11-6) MDYSL(5-0). The sound stack (0x600-0x67F) holds the last 64 slot
+ * outputs (after envelope and TL), written slot by slot every sample. A slot with MDL 5-15 reads its sample
+ * (X + Y) / 2 * 2^(MDL-16) samples away from where it is, X and Y being the stack words MDXSL and MDYSL
+ * after the one it is about to write: 33 is the next slot one sample ago, 32 itself one sample ago. */
 static uint16_t sr_(const scsp_state *p, int s, int w) { return p->r[s * 16 + w]; }
 
 /* ---- envelope generator ---------------------------------------------------------------------------------
@@ -90,6 +100,14 @@ static int32_t g_eg_amp[1024];                 /* level -> amplitude, Q16 */
 static int32_t g_tl_amp[256];                  /* TL: 0.375 dB per step, Q16 */
 static int32_t g_pan_amp[32];                  /* DIPAN/EFPAN low 4 bits: 3 dB per step, 15 = off, Q16 */
 static int32_t g_sdl_amp[8];                   /* DISDL/EFSDL: 0 = off, else 6 dB per step below 7, Q16 */
+static uint32_t g_lfo_step[32];                /* LFO phase per sample, 8.24 */
+static int32_t g_plfo_mul[8][256];             /* pitch LFO: step multiplier by depth and value + 128, Q16 */
+static int32_t g_alfo_amp[8][256];             /* amplitude LFO: gain by depth and value, Q16 */
+static const double LFO_HZ[32] = {
+    0.17, 0.19, 0.23, 0.27, 0.34, 0.39, 0.45, 0.55, 0.68, 0.78, 0.92, 1.10, 1.39, 1.60, 1.87, 2.27,
+    2.87, 3.31, 3.92, 4.79, 6.13, 7.03, 8.36, 10.3, 13.7, 16.4, 20.3, 26.8, 40.9, 54.0, 79.7, 159.0};
+static const double PLFO_CENTS[8] = {0, 7, 13.5, 27, 55, 112, 230, 494};
+static const double ALFO_DB[8] = {0, 0.4, 0.8, 1.5, 3, 6, 12, 24};
 
 static void scsp_tables(void)
 {
@@ -108,6 +126,59 @@ static void scsp_tables(void)
         g_pan_amp[i] = (i & 15) == 15 ? 0 : (int32_t)(pow(10.0, -3.0 * (i & 15) / 20.0) * 65536.0);
     for (int i = 0; i < 8; i++)
         g_sdl_amp[i] = i == 0 ? 0 : (int32_t)(pow(10.0, -6.0 * (7 - i) / 20.0) * 65536.0);
+    for (int i = 0; i < 32; i++)
+        g_lfo_step[i] = (uint32_t)(LFO_HZ[i] * 256.0 / SAMPLE_RATE * 16777216.0);
+    for (int d = 0; d < 8; d++)
+        for (int v = 0; v < 256; v++) {
+            g_plfo_mul[d][v] = (int32_t)(pow(2.0, PLFO_CENTS[d] * (v - 128) / 128.0 / 1200.0) * 65536.0);
+            g_alfo_amp[d][v] = (int32_t)(pow(10.0, -ALFO_DB[d] * v / 256.0 / 20.0) * 65536.0);
+        }
+}
+
+/* ---- LFO ------------------------------------------------------------------------------------------------- */
+
+/* The pitch waveform, -128..127, at phase i (0-255). */
+static int plfo_wave(int ws, int i, int noise)
+{
+    switch (ws) {
+    case 0: return i < 128 ? i : i - 256;                                    /* saw */
+    case 1: return i < 128 ? 127 : -128;                                     /* square */
+    case 2: return i < 64 ? i * 2 : i < 192 ? 255 - i * 2 : i * 2 - 512;     /* triangle */
+    default: return noise - 128;                                             /* noise */
+    }
+}
+
+/* The amplitude waveform, 0 (no attenuation) .. 255 (the full depth). */
+static int alfo_wave(int ws, int i, int noise)
+{
+    switch (ws) {
+    case 0: return 255 - i;                                                  /* saw */
+    case 1: return i < 128 ? 255 : 0;                                        /* square */
+    case 2: return i < 128 ? 255 - i * 2 : i * 2 - 256;                      /* triangle */
+    default: return noise;                                                   /* noise */
+    }
+}
+
+/* Advances slot s's LFO by one sample; returns the pitch step multiplier (Q16) and sets its amplitude gain. */
+static int32_t lfo_step(scsp_state *p, int s)
+{
+    scsp_slot *v = &p->slot[s];
+    uint16_t w9 = sr_(p, s, 9);
+    int plfos = (w9 >> 5) & 7, alfos = w9 & 7, i;
+    v->alfo_amp = 65536;
+    if (!plfos && !alfos) return 65536;
+    if (w9 & 0x8000) v->lfo_phase = 0;                                       /* LFORE: held at the start */
+    else {
+        uint32_t before = v->lfo_phase >> 24;
+        v->lfo_phase += g_lfo_step[(w9 >> 10) & 31];
+        if ((v->lfo_phase >> 24) != before) {                                /* noise: a new value per step */
+            p->lfo_rng = p->lfo_rng * 1103515245u + 12345u;
+            v->lfo_noise = (uint8_t)(p->lfo_rng >> 16);
+        }
+    }
+    i = (int)(v->lfo_phase >> 24);
+    if (alfos) v->alfo_amp = g_alfo_amp[alfos][alfo_wave((w9 >> 3) & 3, i, v->lfo_noise)];
+    return plfos ? g_plfo_mul[plfos][plfo_wave((w9 >> 8) & 3, i, v->lfo_noise) + 128] : 65536;
 }
 
 static int eg_rate(const scsp_state *p, int s, int r)
@@ -311,12 +382,16 @@ static void key_on_off(saturn *m)
             v->eg_state = SCSP_EG_ATTACK;
             v->eg_level = 0x17F << EG_SHIFT;   /* attacks start around -60 dB, not from silence */
             v->env = 0x17F;
+            v->lfo_phase = 0;
         } else if (!kyonb && v->active && !v->released) {
             v->released = true;
             v->eg_state = SCSP_EG_RELEASE;
         }
     }
 }
+
+/* Sound stack word k after the next write (k = MDXSL/MDYSL). */
+static int16_t stack_word(const scsp_state *p, int k) { return (int16_t)p->r[0x600 / 2 + ((p->stack_ptr + (uint32_t)k) & 63)]; }
 
 static int32_t slot_sample(saturn *m, int s)
 {
@@ -333,12 +408,21 @@ static int32_t slot_sample(saturn *m, int s)
     uint32_t fns = sr_(p, s, 8) & 0x3FF;
     uint64_t step;
 
-    if (pcm8) smp = (int32_t)(int8_t)m->sound_ram[(sa + idx) & 0x7FFFF] << 8;
-    else { uint32_t a = (sa + idx * 2) & 0x7FFFE; smp = (int16_t)(m->sound_ram[a] << 8 | m->sound_ram[a + 1]); }
+    uint16_t w7 = sr_(p, s, 7);
+    int mdl = (w7 >> 12) & 0xF;
+    int32_t pitch;
+    uint32_t at = idx;
+
+    if (mdl >= 5)   /* FM: read the sample (X + Y) / 2 * 2^(MDL-16) away */
+        at = idx + (uint32_t)(int32_t)(((int64_t)stack_word(p, (w7 >> 6) & 63) + stack_word(p, w7 & 63)) * ((int64_t)1 << mdl) >> 17);
+    if (pcm8) smp = (int32_t)(int8_t)m->sound_ram[(sa + at) & 0x7FFFF] << 8;
+    else { uint32_t a = (sa + at * 2) & 0x7FFFE; smp = (int16_t)(m->sound_ram[a] << 8 | m->sound_ram[a + 1]); }
 
     if (oct & 8) oct -= 16;
     step = ((uint64_t)(1024 + fns) << 22);                 /* (1024+FNS)/1024 in 32.32 */
     step = oct >= 0 ? step << oct : step >> -oct;
+    pitch = lfo_step(p, s);
+    if (pitch != 65536) step = (step >> 16) * (uint64_t)pitch;
     if (v->dir > 0) v->pos += step; else v->pos -= step;
     idx = (uint32_t)(v->pos >> 32);
     if (v->dir > 0 && idx >= lea) {
@@ -366,15 +450,21 @@ static void mix_sample(saturn *m)
     for (int s = 0; s < 32; s++) {
         int64_t smp;
         int disdl, dipan, tl;
-        if (!p->slot[s].active) continue;
+        if (!p->slot[s].active) {   /* a silent slot still takes its turn in the sound stack */
+            p->r[0x600 / 2 + (p->stack_ptr++ & 63)] = 0;
+            continue;
+        }
         keyed++;
         smp = slot_sample(m, s);
         disdl = (sr_(p, s, 11) >> 13) & 7;
         dipan = (sr_(p, s, 11) >> 8) & 0x1F;
         tl = sr_(p, s, 6) & 0xFF;
-        /* envelope and total level, in dB; the overlay's sound-effect volume */
+        /* envelope, amplitude LFO and total level, in dB, make the slot's output (the sound stack's
+         * word); then the overlay's sound-effect volume */
         smp = (smp * g_eg_amp[p->slot[s].env & 1023]) >> 16;
+        smp = (smp * p->slot[s].alfo_amp) >> 16;
         smp = (smp * g_tl_amp[tl]) >> 16;
+        p->r[0x600 / 2 + (p->stack_ptr++ & 63)] = (uint16_t)(int16_t)(smp > 32767 ? 32767 : smp < -32768 ? -32768 : smp);
         smp = (smp * p->gain_sfx) >> 8;
         {   /* send to the DSP: ISEL picks the MIXS input, IMXL the level (6 dB steps, 0 = off) */
             int imxl = sr_(p, s, 10) & 7;

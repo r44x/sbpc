@@ -17,6 +17,8 @@
 #include "core/png.h"
 #include "core/fs.h"
 #include "saturn/saturn_rec.h"
+#include "codegen/codegen.h"
+#include "sh2/sbpc_rt.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -147,6 +149,8 @@ int play_run(const char *what)
     overlay ov;
     uint64_t frame_ns = 0, stat_at = 0, stat_native = 0, stat_interp = 0;
     double native_share = 0;
+    uint32_t hot_addr[3], hot_count[3];   /* the interpreter's busiest blocks over the last second */
+    int hot_n = 0;
 
     if (strcmp(what, "built") == 0) {   /* RecompLauncher's Play: the game its setup step built */
         if (!launcher_prepared_image(cue, sizeof cue)) {
@@ -298,11 +302,21 @@ int play_run(const char *what)
                        ev.type == SDL_EVENT_WINDOW_EXPOSED) {
                 unseen = false;
                 slow_until = 0;
-            } else if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
+            } else if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {   /* (a pad joins as the next player) */
                 input_pad_added(&in, ev.gdevice.which);
             } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
                 input_pad_removed(&in, ev.gdevice.which);
             }
+        }
+        if (ov.swap_player >= 0) {   /* Input page: move a pad to another player */
+            int a = ov.swap_player, b = ov.swap_player + ov.swap_dir;
+            if (a >= 0 && b >= 0 && a < in.npads && b < in.npads) {
+                SDL_Gamepad *t = in.pads[a];
+                in.pads[a] = in.pads[b];
+                in.pads[b] = t;
+                LOGI(SUB_INPUT, "gamepad %s is now player %d", SDL_GetGamepadName(t), b + 1);
+            }
+            ov.swap_player = -1;
         }
         if (input_players(&in) != layout_players || ov.set.ports != layout_mode) {
             /* plug the right number of pads (and multitaps) into the emulated ports */
@@ -339,6 +353,22 @@ int play_run(const char *what)
             snprintf(ov.info[ov.ninfo++], OV_TEXT, "Recompiled share (last s): %.1f%%", native_share);
             snprintf(ov.info[ov.ninfo++], OV_TEXT, "Frame time: %.2f ms", (double)frame_ns / 1e6);
             snprintf(ov.info[ov.ninfo++], OV_TEXT, "Frame: %llu", (unsigned long long)m->frame);
+            {   /* what was built: the modules, the generator and module interface, the disc they came from */
+                char names[OV_TEXT] = "";
+                for (int i = 0; i < m->dispatch.module_count; i++)
+                    snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", i ? ", " : "",
+                             m->dispatch.modules[i]->name);
+                snprintf(ov.info[ov.ninfo++], OV_TEXT, "Modules: %s", m->dispatch.module_count ? names : "none (interpreter)");
+                snprintf(ov.info[ov.ninfo++], OV_TEXT, "Build: codegen %d, ABI %d, disc %.8s", SBPC_CODEGEN_VERSION,
+                         SBPC_MODULE_ABI, m->dispatch.module_count ? m->dispatch.modules[0]->source_hash : id.data_sha1);
+            }
+            if (hot_n == 0) {
+                snprintf(ov.info[ov.ninfo++], OV_TEXT, "Interpreted (last s): nothing");
+            } else {   /* the busiest 256-byte blocks the interpreter ran: candidates for versions.c hints */
+                snprintf(ov.info[ov.ninfo++], OV_TEXT, "Interpreted (last s), busiest:");
+                for (int i = 0; i < hot_n; i++)
+                    snprintf(ov.info[ov.ninfo++], OV_TEXT, "  %08X  %u instructions", (unsigned)hot_addr[i], (unsigned)hot_count[i]);
+            }
             ov.nplayers = 0;
             for (int i = 0; i < in.npads + (in.npads ? 0 : 1) && i < 12; i++) {
                 const char *pad_name = i < in.npads ? SDL_GetGamepadName(in.pads[i]) : NULL;
@@ -371,6 +401,8 @@ int play_run(const char *what)
                 native_share = nat + itp ? 100.0 * (double)(nat * 20) / (double)(nat * 20 + itp) : 0;
                 stat_native = m->dispatch.native_calls;
                 stat_interp = m->dispatch.interp_steps;
+                hot_n = rt_hot_top(&m->dispatch, hot_addr, hot_count, 3);
+                rt_hot_reset(&m->dispatch);
                 stat_at = SDL_GetTicks();
             }
         }

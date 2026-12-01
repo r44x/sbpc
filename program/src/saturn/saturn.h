@@ -129,6 +129,9 @@ typedef struct {
     int32_t env;              /* envelope level 0 (silent, -96 dB) .. 1023 (full), for reports */
     int eg_state;             /* SCSP_EG_* */
     int32_t eg_level;         /* envelope level, 10.16 fixed point */
+    uint32_t lfo_phase;       /* LFO position, 8.24 fixed point (0-255 per cycle); 0 at key-on */
+    uint8_t lfo_noise;        /* the noise waveform's current value */
+    int32_t alfo_amp;         /* amplitude LFO gain this sample, Q16 */
 } scsp_slot;
 
 enum { SCSP_EG_ATTACK, SCSP_EG_DECAY1, SCSP_EG_DECAY2, SCSP_EG_RELEASE };
@@ -150,6 +153,8 @@ typedef struct {
     uint64_t samples;
     uint32_t irq_count, dma_count;
     uint32_t keyed;           /* slots currently playing */
+    uint32_t stack_ptr;       /* sound stack (0x600-0x67F): next of its 64 words to write, one per slot per sample */
+    uint32_t lfo_rng;         /* noise source for the LFOs' noise waveform */
     /* effects DSP (see saturn_scsp.c) */
     int32_t dsp_temp[128], dsp_mems[32], dsp_mixs[16];
     int16_t dsp_efreg[16], dsp_exts[2];

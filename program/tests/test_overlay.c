@@ -122,6 +122,27 @@ int main(void)
     overlay_key(&o, OV_OK);
     CHECK(o.reset_bindings && o.changed);
     o.reset_bindings = o.changed = false;
+
+    /* with two or more pads the player lines can be picked: left/right asks to move that pad to the
+     * previous/next player, the selection follows it, nothing is saved; the ends don't move */
+    CHECK(o.swap_player == -1);
+    snprintf(o.players[1], OV_TEXT, "P2 Pad");
+    snprintf(o.players[2], OV_TEXT, "P3 Pad");
+    o.nplayers = 3;
+    n = overlay_items(&o, items, &title, &first);
+    CHECK(first == 0 && n == 8 && strncmp(items[1], "< P2 Pad >", 10) == 0);
+    o.sel = 1;
+    overlay_key(&o, OV_RIGHT);
+    CHECK(o.swap_player == 1 && o.swap_dir == 1 && o.sel == 2 && !o.changed);
+    o.swap_player = -1;
+    overlay_key(&o, OV_RIGHT);                             /* P3 is the last: nothing to swap with */
+    CHECK(o.swap_player == -1 && o.sel == 2);
+    overlay_key(&o, OV_LEFT);
+    CHECK(o.swap_player == 2 && o.swap_dir == -1 && o.sel == 1);
+    o.swap_player = -1;
+    o.nplayers = 1;
+    o.sel = 1;
+
     overlay_key(&o, OV_BACK);
     CHECK(o.page == OV_PAGE_MAIN && o.sel == 3);
 

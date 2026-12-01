@@ -31,6 +31,8 @@ bool rt_dispatch_add(rt_dispatch *d, const sbpc_module *m)
     int total, o = 0;
     if (!m || m->abi != SBPC_MODULE_ABI)
         return false;
+    if (d->module_count < RT_MAX_MODULES)
+        d->modules[d->module_count++] = m;
     total = d->count + m->count;
     t = malloc((size_t)total * sizeof *t);
     if (!t)
@@ -109,12 +111,41 @@ static void advance(sh2_state *s)
         int c;
         if (d && d->on_interp)
             d->on_interp(s);
+        if (d) {   /* count the block for the Info page's interpreter hot spots */
+            uint32_t blk = s->pc & 0x1FFFFF00u, h = (blk * 2654435761u) >> 24;
+            if (d->hot_addr[h] == blk) d->hot_count[h]++;
+            else if (d->hot_count[h] == 0) { d->hot_addr[h] = blk; d->hot_count[h] = 1; }
+            else d->hot_count[h]--;
+        }
         c = sh2_step(s);
         s->cycles -= c;
         s->total_cycles += (uint64_t)c;
         if (d)
             d->interp_steps++;
     }
+}
+
+int rt_hot_top(const rt_dispatch *d, uint32_t *addr, uint32_t *count, int max)
+{
+    bool taken[RT_HOT_SLOTS] = {false};
+    int n = 0;
+    for (; n < max; n++) {   /* pick the largest left, max times */
+        int best = -1;
+        for (int i = 0; i < RT_HOT_SLOTS; i++)
+            if (!taken[i] && d->hot_count[i] && (best < 0 || d->hot_count[i] > d->hot_count[best]))
+                best = i;
+        if (best < 0) break;
+        taken[best] = true;
+        addr[n] = d->hot_addr[best];
+        count[n] = d->hot_count[best];
+    }
+    return n;
+}
+
+void rt_hot_reset(rt_dispatch *d)
+{
+    memset(d->hot_addr, 0, sizeof d->hot_addr);
+    memset(d->hot_count, 0, sizeof d->hot_count);
 }
 
 void rt_run(sh2_state *s)

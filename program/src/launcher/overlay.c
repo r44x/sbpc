@@ -68,6 +68,7 @@ void overlay_init(overlay *o, const play_settings *s)
 {
     memset(o, 0, sizeof *o);
     o->set = *s;
+    o->swap_player = -1;
 }
 
 void overlay_toggle(overlay *o)
@@ -137,9 +138,10 @@ int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const cha
             break;
         }
         *title = "Input";
+        /* with two or more pads, each player line can be picked: left/right moves its pad to another player */
         for (int i = 0; i < o->nplayers && n < OV_MAX_ITEMS - 5; i++)
-            snprintf(items[n++], OV_TEXT, "%s", o->players[i]);
-        *first_sel = n;
+            snprintf(items[n++], OV_TEXT, o->nplayers > 1 ? "< %.74s >" : "%s", o->players[i]);
+        *first_sel = o->nplayers > 1 ? 0 : n;
         snprintf(items[n++], OV_TEXT, "%-14s< %s >", "Ports", smpc_layout_name(o->set.ports));
         snprintf(items[n++], OV_TEXT, "Rebind keyboard");
         snprintf(items[n++], OV_TEXT, "Rebind gamepads");
@@ -181,6 +183,13 @@ static void adjust(overlay *o, int dir)
         *v = clamp_vol(*v + dir * 10);
     } else if (o->page == OV_PAGE_INPUT && !o->rebind && o->sel == o->nplayers) {
         s->ports = (s->ports + dir + PORTS_COUNT) % PORTS_COUNT;
+    } else if (o->page == OV_PAGE_INPUT && !o->rebind && o->sel < o->nplayers) {
+        int to = o->sel + dir;
+        if (o->nplayers < 2 || to < 0 || to >= o->nplayers) return;
+        o->swap_player = o->sel;       /* the caller swaps the pads; the selection follows the moved pad */
+        o->swap_dir = dir;
+        o->sel = to;
+        return;                        /* not a saved setting */
     } else {
         return;
     }

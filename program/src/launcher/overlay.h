@@ -35,7 +35,7 @@ typedef struct {
     ov_page page;
     int sel;
     play_settings set;
-    char info[10][OV_TEXT];      /* Info page lines, filled by the caller */
+    char info[14][OV_TEXT];      /* Info page lines, filled by the caller */
     int ninfo;
     char players[12][OV_TEXT];   /* Input page: who plays which player, filled by the caller */
     int nplayers;
@@ -43,6 +43,8 @@ typedef struct {
     int rebind_step;             /* SB_* button waiting for an input */
     bool reset_bindings;         /* "Reset bindings" chosen: the caller restores the defaults */
     int game_hz;                 /* the game's own frame rate (50 or 60), for the Frame rate label; 0 = unknown */
+    int swap_player, swap_dir;   /* Input page: left/right on player line swap_player asks the caller to swap
+                                    its gamepad with the next (+1) or previous (-1) player's; -1 = none */
 } overlay;
 
 void settings_defaults(play_settings *s);

@@ -142,5 +142,75 @@ int main(void)
     CHECK(last_l(m) >= 4090 && last_l(m) <= 4096);
 
     saturn_destroy(m);
+
+    {   /* pitch LFO: square wave at 159 Hz, 494 cents. The first half cycle (about 138 samples) plays
+         * 2^(494 * 127/128 / 1200) = 1.327 times faster, the second 2^(-494/1200) = 0.752 times */
+        saturn *t = saturn_create();
+        uint64_t p0;
+        uint32_t s0;
+        double rate;
+        setup(t, 0x001F, 0x3C1F, 0);
+        wr(t, 3, 0xFFFF);                          /* a long loop, so positions don't wrap */
+        wr(t, 9, (31 << 10) | (1 << 8) | (7 << 5));
+        key(t, true);
+        run_lines(t, 5);
+        p0 = t->scsp.slot[0].pos; s0 = t->scsp.out_w;
+        run_lines(t, 30);
+        rate = (double)(t->scsp.slot[0].pos - p0) / 4294967296.0 / (t->scsp.out_w - s0);
+        CHECK(rate > 1.32 && rate < 1.335);
+        run_lines(t, 30);                          /* into the second half */
+        p0 = t->scsp.slot[0].pos; s0 = t->scsp.out_w;
+        run_lines(t, 10);
+        rate = (double)(t->scsp.slot[0].pos - p0) / 4294967296.0 / (t->scsp.out_w - s0);
+        CHECK(rate > 0.745 && rate < 0.76);
+        wr(t, 9, 0x8000 | (31 << 10) | (1 << 8) | (7 << 5));   /* LFORE: held at the start (the high half) */
+        run_lines(t, 2);
+        p0 = t->scsp.slot[0].pos; s0 = t->scsp.out_w;
+        run_lines(t, 20);
+        rate = (double)(t->scsp.slot[0].pos - p0) / 4294967296.0 / (t->scsp.out_w - s0);
+        CHECK(rate > 1.32 && rate < 1.335);
+        saturn_destroy(t);
+    }
+
+    {   /* amplitude LFO: square wave, 24 dB. First half: 24 * 255/256 dB down (8192 -> about 522), then full */
+        saturn *t = saturn_create();
+        setup(t, 0x001F, 0x3C1F, 0);
+        wr(t, 9, (31 << 10) | (1 << 3) | 7);
+        key(t, true);
+        run_lines(t, 10);
+        CHECK(last_l(t) >= 500 && last_l(t) <= 545 && last_r(t) == last_l(t));
+        run_lines(t, 40);
+        CHECK(last_l(t) >= 8180 && last_l(t) <= 8192);
+        saturn_destroy(t);
+    }
+
+    {   /* FM: slot 1 plays a constant 0x4000 (silent: DISDL 0) and slot 0, nearly still at the start of a
+         * ramp (sample k = k * 64), takes slot 1's output of one sample ago (stack word 33 after its own)
+         * twice at MDL 8: (0x4000 + 0x4000) / 2 * 2^-8 = 64 samples ahead -> 4096, halved for headroom */
+        saturn *t = saturn_create();
+        bool seen = false;
+        for (int i = 0; i < 256; i++) { t->sound_ram[0x4000 + i * 2] = (uint8_t)((i * 64) >> 8); t->sound_ram[0x4001 + i * 2] = (uint8_t)(i * 64); }
+        for (int i = 0; i < 64; i++) { t->sound_ram[0x1000 + i * 2] = 0x40; t->sound_ram[0x1001 + i * 2] = 0x00; }
+        for (int w = 1; w < 12; w++) {             /* slot 1: setup()'s constant loop, not sent anywhere */
+            static const uint16_t V[12] = {0, 0x1000, 0, 64, 0x001F, 0x3C1F, 0, 0, 0, 0, 0, 0x0000};
+            scsp_write16(t, 0x20 + (uint32_t)w * 2, V[w], 0xFFFF);
+        }
+        scsp_write16(t, 0x20, 0x1000 | 0x0800 | 0x0020, 0xFFFF);
+        wr(t, 1, 0x4000); wr(t, 2, 0); wr(t, 3, 255);
+        wr(t, 4, 0x001F); wr(t, 5, 0x3C1F); wr(t, 6, 0); wr(t, 11, 0xE000);
+        wr(t, 8, 0x4000);                          /* OCT -8: 1/256 sample per output sample */
+        wr(t, 7, (8 << 12) | (33 << 6) | 33);
+        key(t, true);
+        run_lines(t, 10);
+        CHECK(last_l(t) >= 2040 && last_l(t) <= 2056);
+        wr(t, 7, 0);                               /* no modulation: the start of the ramp, about 0 */
+        run_lines(t, 2);
+        CHECK(last_l(t) >= 0 && last_l(t) <= 40);
+        for (int k = 0; k < 64; k++)               /* the sound stack is readable at 0x600 */
+            seen |= scsp_read16(t, 0x600 + (uint32_t)k * 2) == 0x4000;
+        CHECK(seen);
+        saturn_destroy(t);
+    }
+
     TEST_DONE();
 }

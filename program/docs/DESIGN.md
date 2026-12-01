@@ -168,7 +168,8 @@ Pipeline: the **launcher** scans a folder and **identifies** each disc; **Build*
   - **Envelopes:** attack, decay 1 (to DL), decay 2 and release on a 10-bit level; rate = base + 2R with key rate scaling (OCT + 2 KRS + FNS bit 9), R = 0 holds; EGHOLD and LPSLNK; attacks start around -60 dB.
   - **Levels in dB:** envelope 3/32 dB per step, TL 0.375 dB, DISDL/IMXL/EFSDL 6 dB, pan 3 dB; the slot sum is halved for headroom.
   - **Effects DSP:** 128-step microcode, TEMP/MEMS/MIXS/EXTS/EFREG, 24-bit ACC, the ring buffer in sound RAM (RBP/RBL) with PACK/UNPACK. Slots send with ISEL/IMXL; EFREG 0-15 return with EFSDL/EFPAN of slots 0-15, CD audio (EXTS) with those of 16-17.
-  - The USA driver uses attack/decay/KRS on every note and no LFO or FM; a 279-word reverb with every slot sending to MIXS 0 at -30/-24 dB, EFREG 0-3 returning at full level, CD audio returning hard left/right; ring buffer 32K words at 0x6A000.
+  - **LFO and FM** (for completeness, tested by `test_scsp`): each slot's LFO (word 9: LFORE, LFOF 0.17-159 Hz, saw/square/triangle/noise) shifts pitch by up to 494 cents and attenuates by up to 24 dB, restarting at key-on. FM reads the sample (X + Y) / 2 * 2^(MDL-16) away for MDL 5-15, X and Y from the sound stack (0x600-0x67F, the last 64 slot outputs after envelope and TL, written slot by slot each sample; word 33 after a slot's own is the next slot one sample ago). Depths and rates follow the SCSP manual and MAME.
+  - The USA driver uses attack/decay/KRS on every note and no LFO or FM (the deep test reports LFO/FM use per scenario: 0 on every version); a 279-word reverb with every slot sending to MIXS 0 at -30/-24 dB, EFREG 0-3 returning at full level, CD audio returning hard left/right; ring buffer 32K words at 0x6A000.
   - The intro movie (Cinepak through the STM library) keeps time with the audio through the SCSP monitor register (MSLC/CA at 0x408), so slots must advance.
 - **VDP1** (`saturn_vdp1.c`): command lists (normal, scaled and distorted sprites, polygons, lines, polylines, system/user clip, local coordinates, flips, every texture colour mode), two frame buffers, frame-buffer change and erase (1-cycle, manual erase, manual change). Drawn as plain replacement: no gouraud, shadow, half-luminance/half-transparency, mesh or end-code line stop (the game uses replace mode on every screen surveyed).
 - **VDP2** (`saturn_vdp2.c`): `saturn_render` composites NBG0-3 (cell and bitmap, every colour depth, 1- and 2-word names, 8x8 and 16x16 characters, plane sizes, scroll), the sprite layer (types 0-7, RGB sprites), the back screen and colour offset, by priority. Also:
@@ -214,12 +215,12 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 - **Video:** fullscreen (F11 also toggles it), scaling, vsync, widescreen 16:9 (experimental), frame rate (60 Hz, the default, or Original).
 - **Frame rate:** "60 Hz", the default, runs a PAL disc as in an NTSC Saturn (`saturn_set_60hz`: 263 lines, TVSTAT's PAL bit clear, NTSC clock), switched live. The European release is an unadjusted port: at 50 Hz its battle clock counts a second every 60 frames (2:48 → 2:38 over 600 frames), so the whole game runs about 17% slow; at 60 Hz the clock keeps real time and a battle plays out frame for frame like the 50 Hz one, the intro movie stays at its real-time pace (it's paced by the CD), and the screen is 224 lines either way (`TVMD 8000`). No effect on 60 Hz discs: there the row reads "60 Hz (original)" and can't be changed (the saved choice stays for the European disc). Higher rates aren't offered: the game makes one picture per frame and its logic steps per frame, so 120 Hz would mean double speed, not smoother motion (see "No frame interpolation"). Input recordings don't store the setting: replay a 60 Hz session with `SBPC_60HZ=1`.
 - **Audio:** master (stream gain), music (CD audio), sound effects (SCSP slots), 0-100 % in steps of 10.
-- **Input:** who plays which player, the port layout, rebinding and reset.
-- **Info:** SBPC version, disc version, recompiled entry points, a rough recompiled share over the last second, frame time, frame number.
+- **Input:** who plays which player (with two or more pads, left/right on a player line moves that pad to the previous/next player; not saved, a reconnect goes back to connection order), the port layout, rebinding and reset.
+- **Info:** SBPC version, disc version, recompiled entry points, a rough recompiled share over the last second, frame time, frame number, the loaded modules, the build ID (codegen version, module ABI, the disc hash the modules were built from), and the interpreter's three busiest 256-byte blocks over the last second (`rt_hot_top`: an approximate top list kept by the dispatcher; candidates for `versions.c` hints).
 - Settings save to `sbpc.ini` as soon as they change (`video_fullscreen`, `video_scale`, `video_vsync`, `video_widescreen`, `video_framerate`, `audio_master`, `audio_music`, `audio_sfx`, `input_ports`, `key_*`, `pad_*`) and apply when the game starts. Gamepads plugged in later are picked up.
 
 **Controls:**
-- **Players:** player 1 = keyboard + first gamepad, player N = gamepad N (connection order, hot-plug), up to the game's limit of 10; extra pads are listed as unused. The left stick also works as the d-pad. A `gamecontrollerdb.txt` next to the executable or in the data folder is loaded if present. Multitaps are emulated automatically (section 8).
+- **Players:** player 1 = keyboard + first gamepad, player N = gamepad N (connection order, hot-plug; reordered on the Input page), up to the game's limit of 10; extra pads are listed as unused. The left stick also works as the d-pad. A `gamecontrollerdb.txt` next to the executable or in the data folder is loaded if present. Multitaps are emulated automatically (section 8).
 - **Gamepad:** d-pad or left stick; A/cross, B/circle, RB/R1 = A, B, C; X/square, Y/triangle, RT/R2 = X, Y, Z; LB/L1 = L, LT/L2 = R; Start is Start. In the overlay: d-pad, A = OK, B or Start = back.
 - **Keyboard (P1):** W, A, S, D = d-pad; H, J, K = A, B, C; Y, U, I = X, Y, Z; 6, 8 = L, R; Enter = Start; F1 overlay; F11 fullscreen. In the overlay: arrows or the d-pad keys, Enter or the A key = OK, Esc, Backspace or the B key = back.
 - **Rebinding:** overlay → Input → Rebind keyboard / gamepads asks for each Saturn button (Esc or Back keeps the current one); Reset bindings restores the defaults. Stored as `key_<button>=<SDL scancode name>` and `pad_<button>=<SDL button name, or +axis / -axis>`. Only rebound buttons are written (a missing key = the default), so new defaults reach everyone else; a stored layout equal to 0.1.0's defaults (arrows, ZXC, ASD, QE; shoulders on C and Z, triggers on L and R) counts as unset.
@@ -232,6 +233,7 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 - `tcc`: generated C built by the bundled `sbpc-tcc` into a real library, loaded and run against the interpreter: the Build & Play path end to end.
 - `cli_help`, `cli_scan_empty`: start the real executable.
 - Optional local checks against the developer's own dumps (`SBPC_LOCAL_GAMES_DIR`), skipped in CI.
+- **Deep test** (`program/scripts/deep_test.py`, local, needs the discs): see section 12. Run it after every change that can affect the game.
 
 **CI** (`.github/workflows/ci.yml`): Linux gcc (`linux-release`), clang and no-SDL builds, and Windows MSVC with `-DSBPC_WERROR=ON`; build and ctest, logs uploaded on failure. Linux installs SDL's documented build dependencies (`libs/SDL/docs/README-linux.md`). Linux warnings show but don't fail yet.
 
@@ -272,7 +274,14 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 
 **Debugging recipe:** reproduce headless with `boot` (or replay the player's `input.rec`); find a stuck CPU with `SBPC_PCHIST`, then `disasm`; find who writes a value with `SBPC_WATCHMEM`; compare recompiled and interpreted runs (`SBPC_INTERP=1`); look for slow interpreted code with `SBPC_IHIST` (hint candidates for `versions.c`); for missing graphics, read the report's "Features not drawn yet" and hide layers with `SBPC_LAYERS`.
 
-**Scripted routes:** USA/Europe reach the title with Start pulses at frames 600-1080 (every 120). Battle Game: then Down at 1150, Start at 1250, then A every 90 frames from 1700; a match starts by about frame 3700. Japan: Start at 600-1000 (every 100, 8-frame presses), Down at 1650, Start at 1700 (Battle); a second Down for Master. The title only accepts Start once its logo animation has finished.
+**Deep test** (`python program/scripts/deep_test.py`; standard library only): plays every version found in `games/` through the same scripted routes headless and compares the result with the last accepted run. It copies the built programs (`builds/`, or `--exe-dir`) to `recompiled/deep-test/bin` (so a running `builds\sbpc.exe` is never locked), builds each version into `recompiled/deep-test/data/<version>` with `--cli prepare` (rebuilt only when SBPC's code changed), then runs, all four versions in parallel (about 4 minutes):
+- `intro` (1500 frames, no input), `normal`, `battle`, `master` (8000-9000 frames: the menu route, then a fixed walk-and-bomb pattern), `battle-wide` (16:9), and for Europe `battle-60hz` / `normal-60hz` (the game window's default there).
+- Per scenario: screenshots every 150-600 frames, the sound output and `boot_report.txt`.
+- **Health** (a failure whatever the baseline says): exit code, a last picture that isn't blank, sound that isn't silent, "Features not drawn yet" empty, no illegal 68000 instructions.
+- **Changes** from the baseline (`recompiled/deep-test/baseline`, started by the first run, replaced with `--accept`): every screenshot byte for byte (with a diff image), the sound's SHA-1, interpreted instructions up by half, code-check mismatches up by half (the USA disc has some by design), LFO/FM use. Emulation is deterministic, so two runs of the same build are identical; a change is either intended (accept it) or a regression.
+- `recompiled/deep-test/report.html`: the summary table and, per changed screenshot, baseline / now / changed pixels. Options: `--only usa,jpn`, `--scenarios battle,master`, `--games <folder>`. Exit code 1 when a health check fails.
+
+**Scripted routes:** USA/Europe reach the title with Start pulses at frames 600-1080 (every 120). Battle Game: then Down at 1150, Start at 1250, then A every 90 frames from 1700; a match starts by about frame 3700. Japan and its demo: Start at 600-1000 (every 100, 8-frame presses), Down at 1650, Start at 1700 (Battle); a second Down (1675) for Master, none for Normal; then A every 90 frames from 2100. USA/Europe Normal: no Down; Master: Downs at 1150 and 1200. A Normal Game stage starts by about frame 2400, Master by 2400, a battle by 3700, on every version. The title only accepts Start once its logo animation has finished.
 
 ## 13. What the discs showed
 
@@ -312,16 +321,14 @@ The kernel's load address comes from its own pointers: at 0x06006000, 7,685 land
 
 **Known gaps:**
 - **Video:** RBG0/1, zoom, line and vertical-cell scroll, line windows, mosaic, shadow, per-dot/colour-MSB colour calculation, extended (three-layer) colour calculation, the line colour screen as a layer of its own; VDP1 gouraud, half-transparency and mesh. None is enabled on the screens surveyed so far.
-- **Sound:** no LFO or FM (unused by the driver). Not yet compared by ear with a real Saturn.
+- **Sound:** not yet compared by ear with a real Saturn. LFO and FM are modelled from the manual but unused by the game, so unconfirmed against hardware.
 - **Not modelled:** SCU external interrupts (A-bus, vectors 0x50-0x5F), 68000 timing details, the slave SH-2 start protocol.
-- **Overlay:** no frame-rate options (dropped, see section 10), no way to assign a specific pad to a player (pads follow connection order), no module build ID or interpreter fallback addresses on the Info page. No recompile settings exist.
-- **PAL:** Europe plays at 60 Hz by default (section 10, Frame rate); Original keeps 50 Hz. 60 Hz was checked headless (intro, menus, a battle) and timed in the game window; worth a full play-through by the owner.
+- **Overlay:** no frame rates above 60 Hz (the game makes one picture per frame; see section 10). A pad moved to another player isn't remembered across a reconnect or a restart. No recompile settings exist.
+- **PAL:** Europe plays at 60 Hz by default (section 10, Frame rate); Original keeps 50 Hz. 60 Hz is covered by the deep test (Battle and Normal Game) and was timed in the game window; worth a full play-through by the owner.
 - **Linux:** the AppImage passes its start-up check in CI but hasn't been played on a Linux desktop yet. Linux warnings don't fail CI yet.
-- **USA "stuck before the main menu":** reported once, not reproduced in about 300 headless runs with different Start timings (every run reached the title menu). If it happens again: the F1 → Info frame number, then `input.rec` and `sbpc.log`.
 
 **Next steps (suggested order):**
 1. Play the Linux AppImage on a desktop; then turn on `-DSBPC_WERROR=ON` for Linux in CI once a run is clean.
-2. **Europe and Japan in depth:** script menus and battles as for the USA, then read the feature survey and `SBPC_IHIST`.
-3. **More content:** later Normal Game worlds, other battle stages, the ending, options; use the feature survey to see what each screen needs.
-4. **Coverage leftovers:** hints for hot spots in new screens; optionally drop `boot` from dispatch once the kernel runs (about 1,600 cheap code-check misses per 9,000 frames).
-5. **Later:** a udev rules file for Linux pads, crash reports (host frames, both SH-2 states, recent addresses, the module hash; never game memory), C hooks for game fixes, sprites at a higher internal resolution.
+2. **More content:** later Normal Game worlds, other battle stages, the ending, options; use the feature survey to see what each screen needs.
+3. **Coverage leftovers:** hints for hot spots in new screens; optionally drop `boot` from dispatch once the kernel runs (about 1,600 cheap code-check misses per 9,000 frames).
+4. **Later:** a udev rules file for Linux pads, crash reports (host frames, both SH-2 states, recent addresses, the module hash; never game memory), C hooks for game fixes, sprites at a higher internal resolution.
