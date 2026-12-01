@@ -1,5 +1,6 @@
-/* Runs a game in an SDL window. `what` is a .cue path or a version id (usa/jpn/eur) looked up in
- * the saved games folder. Returns a process exit code. Only available when built with SDL3. */
+/* Runs a game in an SDL window. `what` is a .cue path, a version id (usa/jpn/eur) looked up in
+ * the saved games folder, or "built" (the game "sbpc --cli prepare" built last). Returns a process exit
+ * code: 3 when "built" finds no built game. Only available when built with SDL3. */
 #ifndef SBPC_LAUNCHER_PLAY_H
 #define SBPC_LAUNCHER_PLAY_H
 

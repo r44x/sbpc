@@ -20,17 +20,18 @@ static const uint16_t SB_BIT[SB_COUNT] = {
 void input_defaults(input_state *in)
 {
     static const SDL_Scancode K[SB_COUNT] = {
-        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
-        SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,
-        SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_RETURN};
-    /* Saturn layout on a modern pad: A B C on the bottom and right face buttons and a shoulder, X Y Z
-     * on the left and top face buttons and the other shoulder, L R on the triggers. */
+        SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D,
+        SDL_SCANCODE_H, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_Y, SDL_SCANCODE_U, SDL_SCANCODE_I,
+        SDL_SCANCODE_6, SDL_SCANCODE_8, SDL_SCANCODE_RETURN};
+    /* Saturn layout on a modern pad: A B on the bottom and right face buttons, C on the right shoulder,
+     * X Y on the left and top face buttons, Z on the right trigger, L on the left shoulder and R on the
+     * left trigger. The left stick always works as the d-pad too (input_read). */
     static const int P[SB_COUNT] = {
         SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
         SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
-        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PAD_AXIS_POS + SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
-        PAD_AXIS_POS + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_BUTTON_START};
+        PAD_AXIS_POS + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+        PAD_AXIS_POS + SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_BUTTON_START};
     memcpy(in->key, K, sizeof K);
     memcpy(in->pad, P, sizeof P);
 }
@@ -64,20 +65,42 @@ static int pad_code_from_name(const char *s)
     }
 }
 
+/* SBPC 0.1.0 saved every binding whenever any setting changed, so an untouched layout was stored
+ * with that release's defaults. A stored layout that is exactly one of these is treated as unset,
+ * so those players get the current defaults. */
+static const char *const OLD_KEYS[SB_COUNT] = {
+    "Up", "Down", "Left", "Right", "Z", "X", "C", "A", "S", "D", "Q", "E", "Return"};
+static const char *const OLD_PADS[SB_COUNT] = {
+    "dpup", "dpdown", "dpleft", "dpright", "a", "b", "rightshoulder", "x", "y", "leftshoulder",
+    "+lefttrigger", "+righttrigger", "start"};
+
+static bool stored_layout_is(const config *cfg, const char *prefix, const char *const old[SB_COUNT])
+{
+    for (int b = 0; b < SB_COUNT; b++) {
+        char key[32];
+        const char *v;
+        snprintf(key, sizeof key, "%s%s", prefix, SATURN_BUTTON_KEYS[b]);
+        v = config_get(cfg, key, "");
+        if (v[0] && SDL_strcasecmp(v, old[b]) != 0) return false;
+    }
+    return true;
+}
+
 void input_init(input_state *in, const config *cfg)
 {
+    bool old_keys = stored_layout_is(cfg, "key_", OLD_KEYS), old_pads = stored_layout_is(cfg, "pad_", OLD_PADS);
     memset(in, 0, sizeof *in);
     input_defaults(in);
     for (int b = 0; b < SB_COUNT; b++) {
         char key[32];
         const char *v;
         snprintf(key, sizeof key, "key_%s", SATURN_BUTTON_KEYS[b]);
-        if ((v = config_get(cfg, key, NULL)) != NULL) {
+        if (!old_keys && (v = config_get(cfg, key, NULL)) != NULL) {
             SDL_Scancode sc = SDL_GetScancodeFromName(v);
             if (sc != SDL_SCANCODE_UNKNOWN) in->key[b] = sc;
         }
         snprintf(key, sizeof key, "pad_%s", SATURN_BUTTON_KEYS[b]);
-        if ((v = config_get(cfg, key, NULL)) != NULL) {
+        if (!old_pads && (v = config_get(cfg, key, NULL)) != NULL) {
             int c = pad_code_from_name(v);
             if (c >= 0) in->pad[b] = c;
         }
@@ -86,12 +109,18 @@ void input_init(input_state *in, const config *cfg)
 
 void input_store(const input_state *in, config *cfg)
 {
+    /* Only rebound buttons are written (no key = the default), so a later change of the defaults
+     * reaches everyone who didn't rebind that button. */
+    input_state def;
+    input_defaults(&def);
     for (int b = 0; b < SB_COUNT; b++) {
         char key[32], name[48];
         snprintf(key, sizeof key, "key_%s", SATURN_BUTTON_KEYS[b]);
-        config_set(cfg, key, SDL_GetScancodeName(in->key[b]));
+        if (in->key[b] == def.key[b]) config_unset(cfg, key);
+        else config_set(cfg, key, SDL_GetScancodeName(in->key[b]));
         snprintf(key, sizeof key, "pad_%s", SATURN_BUTTON_KEYS[b]);
-        config_set(cfg, key, input_pad_code_name(in->pad[b], name, sizeof name));
+        if (in->pad[b] == def.pad[b]) config_unset(cfg, key);
+        else config_set(cfg, key, input_pad_code_name(in->pad[b], name, sizeof name));
     }
 }
 

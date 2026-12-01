@@ -65,6 +65,19 @@ const char *config_get(const config *c, const char *key, const char *fallback)
     return fallback;
 }
 
+void config_unset(config *c, const char *key)
+{
+    for (int i = 0; i < c->count; i++)
+        if (strcmp(c->keys[i], key) == 0) {
+            for (int j = i + 1; j < c->count; j++) {   /* keep the file's order */
+                strcpy(c->keys[j - 1], c->keys[j]);
+                strcpy(c->vals[j - 1], c->vals[j]);
+            }
+            c->count--;
+            return;
+        }
+}
+
 bool config_set(config *c, const char *key, const char *val)
 {
     int i;

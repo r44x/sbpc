@@ -19,5 +19,6 @@ bool config_load(config *c, const char *path);   /* missing file -> true, empty 
 bool config_save(const config *c, const char *path);
 const char *config_get(const config *c, const char *key, const char *fallback);
 bool config_set(config *c, const char *key, const char *val);
+void config_unset(config *c, const char *key);   /* removes the key, if present */
 
 #endif

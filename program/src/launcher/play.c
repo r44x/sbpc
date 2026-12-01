@@ -145,8 +145,14 @@ int play_run(const char *what)
     uint64_t frame_ns = 0, stat_at = 0, stat_native = 0, stat_interp = 0;
     double native_share = 0;
 
-    if (!find_cue(what, cue, sizeof cue))
+    if (strcmp(what, "built") == 0) {   /* RecompLauncher's Play: the game its setup step built */
+        if (!launcher_prepared_image(cue, sizeof cue)) {
+            fprintf(stderr, "no prepared game: run 'sbpc --cli prepare <image>' first\n");
+            return 3;
+        }
+    } else if (!find_cue(what, cue, sizeof cue)) {
         return 1;
+    }
     identify_disc(cue, &id, NULL, NULL);
     if (id.status != ID_SUPPORTED) {
         fprintf(stderr, "%s\n", id.reason[0] ? id.reason : "unsupported disc");
@@ -201,6 +207,10 @@ int play_run(const char *what)
     {
         play_settings s;
         settings_load(&s, &cfg);
+        {   /* started from RecompLauncher's Big Picture mode (a controller on the couch): full screen */
+            const char *mode = getenv("RECOMPLAUNCHER_MODE");
+            if (mode && strcmp(mode, "bigpicture") == 0) s.fullscreen = true;
+        }
         overlay_init(&ov, &s);
         if (s.widescreen && !s.fullscreen)
             SDL_SetWindowSize(win, 1280, 720);   /* a 16:9 window for a 16:9 picture */
@@ -219,6 +229,12 @@ int play_run(const char *what)
         }
     }
     uint64_t next = SDL_GetTicksNS();
+    /* An unseen window (another virtual desktop, minimised, covered) gets no frames from the compositor,
+     * so a vsync'd present blocks for long stretches and the game slows down with it. While unseen, or
+     * while presents take several frames, the game keeps its own 60/50 Hz timer and draws only now and
+     * then (a present is how the compositor can tell us we're visible again). */
+    bool unseen = false;
+    uint64_t slow_until = 0, last_present = 0;
     while (running) {
         SDL_Event ev;
         bool was_open = ov.open;
@@ -244,16 +260,18 @@ int play_run(const char *what)
                 if (k == SDLK_F1) overlay_toggle(&ov);
                 else if (k == SDLK_F11) { ov.set.fullscreen = !ov.set.fullscreen; ov.changed = true; }
                 else if (ov.open) {
-                    if (k == SDLK_UP) overlay_key(&ov, OV_UP);
-                    else if (k == SDLK_DOWN) overlay_key(&ov, OV_DOWN);
-                    else if (k == SDLK_LEFT) overlay_key(&ov, OV_LEFT);
-                    else if (k == SDLK_RIGHT) overlay_key(&ov, OV_RIGHT);
-                    else if (k == SDLK_RETURN || k == SDLK_Z) overlay_key(&ov, OV_OK);
-                    else if (k == SDLK_ESCAPE || k == SDLK_X || k == SDLK_BACKSPACE) overlay_key(&ov, OV_BACK);
+                    /* the arrows and the player's own d-pad, A (OK) and B (back) keys */
+                    SDL_Scancode sc = ev.key.scancode;
+                    if (k == SDLK_UP || sc == in.key[SB_UP]) overlay_key(&ov, OV_UP);
+                    else if (k == SDLK_DOWN || sc == in.key[SB_DOWN]) overlay_key(&ov, OV_DOWN);
+                    else if (k == SDLK_LEFT || sc == in.key[SB_LEFT]) overlay_key(&ov, OV_LEFT);
+                    else if (k == SDLK_RIGHT || sc == in.key[SB_RIGHT]) overlay_key(&ov, OV_RIGHT);
+                    else if (k == SDLK_RETURN || sc == in.key[SB_A]) overlay_key(&ov, OV_OK);
+                    else if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE || sc == in.key[SB_B]) overlay_key(&ov, OV_BACK);
                 }
             } else if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.repeat && ov.open) {
-                if (ev.key.key == SDLK_UP) overlay_key(&ov, OV_UP);
-                else if (ev.key.key == SDLK_DOWN) overlay_key(&ov, OV_DOWN);
+                if (ev.key.key == SDLK_UP || ev.key.scancode == in.key[SB_UP]) overlay_key(&ov, OV_UP);
+                else if (ev.key.key == SDLK_DOWN || ev.key.scancode == in.key[SB_DOWN]) overlay_key(&ov, OV_DOWN);
             } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                 SDL_Gamepad *g = SDL_GetGamepadFromID(ev.gbutton.which);
                 int b = ev.gbutton.button;
@@ -269,6 +287,13 @@ int play_run(const char *what)
                     else if (b == SDL_GAMEPAD_BUTTON_SOUTH) overlay_key(&ov, OV_OK);
                     else if (b == SDL_GAMEPAD_BUTTON_EAST || b == SDL_GAMEPAD_BUTTON_START) overlay_key(&ov, OV_BACK);
                 }
+            } else if (ev.type == SDL_EVENT_WINDOW_HIDDEN || ev.type == SDL_EVENT_WINDOW_MINIMIZED ||
+                       ev.type == SDL_EVENT_WINDOW_OCCLUDED) {
+                unseen = true;
+            } else if (ev.type == SDL_EVENT_WINDOW_SHOWN || ev.type == SDL_EVENT_WINDOW_RESTORED ||
+                       ev.type == SDL_EVENT_WINDOW_EXPOSED) {
+                unseen = false;
+                slow_until = 0;
             } else if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
                 input_pad_added(&in, ev.gdevice.which);
             } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
@@ -361,7 +386,8 @@ int play_run(const char *what)
         }
         if (ov.open)
             m->scsp.out_r = m->scsp.out_w;
-        {
+        uint64_t now_ns = SDL_GetTicksNS();
+        if ((!unseen && now_ns >= slow_until) || now_ns - last_present >= 250000000ull) {
             int w, h;
             saturn_render(m, pix, &w, &h);
             if (!tex || w != tw || h != th) {
@@ -447,7 +473,11 @@ int play_run(const char *what)
                     running = false;
                 }
             }
+            now_ns = SDL_GetTicksNS();
             SDL_RenderPresent(ren);
+            last_present = SDL_GetTicksNS();
+            if (last_present - now_ns > 50000000ull)   /* blocked for 3+ frames: the compositor is holding us */
+                slow_until = last_present + 500000000ull;
         }
         /* pace to 60 Hz when vsync isn't doing it */
         next += m->pal ? 20000000ull : 16666667ull;   /* 50 Hz on PAL */

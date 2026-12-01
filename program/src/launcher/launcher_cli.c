@@ -804,6 +804,98 @@ static int cmd_generate(const char *cue)
     return ok ? 0 : 1;
 }
 
+/* ---- prepare: the windowless setup step for RecompLauncher ------------------------------------------
+ * "sbpc --cli prepare [--game=]<image>" builds the game like Build & Play, printing "progress <0..1> <text>"
+ * lines, and records the version in <data>/prepared.txt once it's done; "sbpc --play built" plays it from the
+ * game's own copy of the disc. Without an image it builds that version again from its own copy, so a new
+ * SBPC release rebuilds without the player's dump. */
+static bool prepared_path(char *out) { return fs_join(out, paths_data_dir(), "prepared.txt"); }
+
+bool launcher_prepared_image(char *out, size_t cap)
+{
+    char path[SBPC_PATH_MAX], text[64] = "";
+    disc_identity id;
+    size_t n;
+    FILE *f;
+    if (!prepared_path(path) || !(f = fs_open(path, "rb")))
+        return false;
+    n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    text[strcspn(text, "\r\n")] = 0;
+    memset(&id, 0, sizeof id);
+    for (int i = 0; i < GAME_VERSION_COUNT; i++)
+        if (strcmp(GAME_VERSIONS[i].id, text) == 0)
+            id.version = &GAME_VERSIONS[i];
+    return id.version && launcher_installed_image(&id, out, cap);
+}
+
+static void prepare_progress(int step, int module, int modules, void *user)
+{
+    double per = 0.8 / (modules > 0 ? modules : 1), f;
+    const char *what;
+    (void)user;
+    switch (step) {
+    case BUILD_STEP_READ: f = 0.02; what = "Reading your disc"; break;
+    case BUILD_STEP_FIND: f = 0.05 + per * module; what = "Finding the game's code"; break;
+    case BUILD_STEP_TRANSLATE: f = 0.05 + per * (module + 0.3); what = "Recompiling code"; break;
+    case BUILD_STEP_COMPILE: f = 0.05 + per * (module + 0.6); what = "Recompiling code"; break;
+    case BUILD_STEP_INSTALL: f = 0.86; what = "Copying the recompilation to your PC"; break;
+    case BUILD_STEP_ART: f = 0.95; what = "Finishing up"; break;
+    default: return;
+    }
+    if (step == BUILD_STEP_FIND || step == BUILD_STEP_TRANSLATE || step == BUILD_STEP_COMPILE)
+        printf("progress %.2f %s (part %d of %d)\n", f, what, module + 1, modules);
+    else
+        printf("progress %.2f %s\n", f, what);
+    fflush(stdout);
+}
+
+static int cmd_prepare(const char *image)
+{
+    char cue[SBPC_PATH_MAX], path[SBPC_PATH_MAX], msg[512];
+    disc_identity id;
+    bool ok;
+    FILE *f;
+    printf("progress 0 Checking your disc\n");
+    fflush(stdout);
+    if (!image) {
+        if (!launcher_prepared_image(cue, sizeof cue)) {
+            printf("No disc was given, and there's no earlier build to build again from. Pick your disc.\n");
+            return 1;
+        }
+        image = cue;
+    }
+    identify_disc(image, &id, NULL, NULL);
+    if (id.status != ID_SUPPORTED) {
+        printf("This disc can't be used: %s\n", id.reason[0] ? id.reason : "it isn't a supported Saturn Bomberman disc");
+        return 1;
+    }
+    if (!prepared_path(path))
+        return 1;
+    if (!launcher_build_current(&id)) {
+        remove(path);   /* a build cut short never looks finished */
+        launcher_set_build_progress(prepare_progress, NULL);
+        ok = launcher_build(image, false, msg, sizeof msg);
+        launcher_set_build_progress(NULL, NULL);
+        if (!ok) {
+            printf("Recompiling failed: %s\n", msg);
+            printf("The full log is in %s\n", paths_log_dir());
+            return 1;
+        }
+    } else {
+        printf("progress 1 Already built\n");
+    }
+    if (!(f = fs_open(path, "wb"))) {
+        printf("Can't write %s\n", path);
+        return 1;
+    }
+    fprintf(f, "%s\n", id.version->id);
+    fclose(f);
+    printf("progress 1 Ready to play: %s\n", id.version->name);
+    return 0;
+}
+
 /* Boots the disc headless on the interpreter and reports what the game did. */
 static int cmd_boot(const char *cue, int frames, const char *shot, int shot_every)
 {
@@ -1195,6 +1287,9 @@ static void usage(void)
            "  files <image>             list the files on the disc\n"
            "  analyse <image>           find the game's code; reports go to the data folder\n"
            "  generate <image>          write and compile the recompiled code for every module\n"
+           "  prepare [--game=<image>]  build like the launcher, printing progress lines (RecompLauncher's\n"
+           "                            setup step); no image: build the last prepared game again from\n"
+           "                            its own copy. 'sbpc --play built' then plays it\n"
            "  art <image>               save the launcher wallpaper from a built game (runs it headless)\n"
            "  boot <image> [frames] [--screenshot] [--screenshot-every=N]\n"
            "                            run the game headless and report; screenshots go to the\n"
@@ -1287,6 +1382,15 @@ int launcher_cli(int argc, char **argv)
         return cmd_analyse(argv[1]);
     if (strcmp(argv[0], "generate") == 0)
         return cmd_generate(argv[1]);
+    if (strcmp(argv[0], "prepare") == 0) {
+        const char *image = NULL;
+        for (int i = 1; i < argc; i++) {
+            if (strncmp(argv[i], "--game=", 7) == 0) image = argv[i] + 7;
+            else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc) image = argv[++i];
+            else image = argv[i];
+        }
+        return cmd_prepare(image && *image ? image : NULL);
+    }
     if (strcmp(argv[0], "boot") == 0 && argc >= 2)
     {
         int frames = 300, every = 0;

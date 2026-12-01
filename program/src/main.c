@@ -21,6 +21,10 @@
  * (sbpc-cli.exe is a console program and doesn't need this.) */
 static void attach_console(void)
 {
+    /* output that already goes somewhere (a pipe or a file: RecompLauncher reads the setup step's
+     * progress lines this way) stays there */
+    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_UNKNOWN)
+        return;
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
@@ -35,9 +39,12 @@ static void usage(void)
     printf("sbpc %s - Saturn Bomberman PC recompilation\n\n"
            "usage: sbpc [options]                 open the launcher\n"
            "       sbpc [options] --cli <cmd>     command-line tools (sbpc --cli help)\n"
-           "       sbpc [options] --play <id>     play a game in a window (id: usa/jpn/eur, or a .cue/.chd path)\n\n"
+           "       sbpc [options] --play <id>     play a game in a window (id: usa/jpn/eur, or a .cue/.chd path;\n"
+           "                                      built: the game 'sbpc --cli prepare' built last)\n\n"
            "options:\n"
            "  --portable          keep settings/logs in ./data next to the executable\n"
+           "  --data <folder>     keep settings, logs and built games in that folder (default: the\n"
+           "                      RECOMPLAUNCHER_DATA variable, when set; it wins over --portable)\n"
            "  --trace=<list>      detailed logs: core,disc,launcher,cpu,vdp1,vdp2,scsp,cd,input,hooks,all\n"
            "  --verbose           debug-level logging\n",
            SBPC_VERSION_STRING);
@@ -46,12 +53,14 @@ static void usage(void)
 int main(int argc, char **argv)
 {
     bool portable = false, cli = false, verbose = false;
-    const char *traces = NULL, *play = NULL;
+    const char *traces = NULL, *play = NULL, *data = NULL;
     int cli_index = argc, rc;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--portable") == 0) portable = true;
         else if (strcmp(argv[i], "--verbose") == 0) verbose = true;
+        else if (strcmp(argv[i], "--data") == 0 && i + 1 < argc) data = argv[++i];
+        else if (strncmp(argv[i], "--data=", 7) == 0) data = argv[i] + 7;
         else if (strncmp(argv[i], "--trace=", 8) == 0) traces = argv[i] + 8;
         else if (strcmp(argv[i], "--cli") == 0) { cli = true; cli_index = i + 1; break; }
         else if (strcmp(argv[i], "--play") == 0 && i + 1 < argc) play = argv[++i];
@@ -70,7 +79,7 @@ int main(int argc, char **argv)
     if (cli || play)
         attach_console();
 
-    if (!paths_init(portable)) {
+    if (!paths_init(portable, data)) {
         fprintf(stderr, "could not create the data folder\n");
         return 1;
     }

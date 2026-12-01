@@ -42,7 +42,7 @@ static bool find_root(const char *exe_dir, char *out)
     return fs_join(libs, out, "libs") && fs_join(games, out, "games") && fs_is_dir(libs) && fs_is_dir(games);
 }
 
-bool paths_init(bool force_portable)
+bool paths_init(bool force_portable, const char *data_dir)
 {
     char exe_dir[SBPC_PATH_MAX], marker[SBPC_PATH_MAX];
     bool have_exe = fs_exe_dir(exe_dir);
@@ -55,11 +55,19 @@ bool paths_init(bool force_portable)
         g_root[0] = 0;
     }
 
+    /* RecompLauncher passes the game's own data folder; it wins over portable mode, since on Linux the
+     * folder next to the program is replaced by every update */
+    if (!data_dir || !*data_dir) data_dir = getenv("RECOMPLAUNCHER_DATA");
     g_portable = force_portable;
     if (!g_portable && have_exe && fs_join(marker, exe_dir, "portable.txt"))
         g_portable = fs_is_file(marker);
 
-    if (g_portable) {
+    if (data_dir && *data_dir) {
+        g_portable = false;
+        if (strlen(data_dir) >= SBPC_PATH_MAX || !fs_join(g_built, data_dir, "generated"))
+            return false;
+        strcpy(g_data, data_dir);
+    } else if (g_portable) {
         if (!have_exe || !fs_join(g_data, exe_dir, "data") || !fs_join(g_built, g_data, "generated"))
             return false;
     } else if (g_root[0]) {

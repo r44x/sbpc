@@ -35,6 +35,10 @@ bool launcher_load_modules(struct saturn *m, const disc_identity *id);
  * (ISO+WAV). Once it exists the game plays from it, and the original dump isn't needed any more. */
 bool launcher_installed_image(const disc_identity *id, char *out, size_t cap);
 
+/* The game's own copy of the disc for the version "sbpc --cli prepare" built last (<data>/prepared.txt):
+ * what "sbpc --play built" plays. False when nothing was prepared or its build is gone. */
+bool launcher_prepared_image(char *out, size_t cap);
+
 /* The launcher wallpaper (the Battle Game menu's bomb pattern, 128x64, repeating): runs the built game headless
    to that screen and saves <data>/generated/<version>/launcher_bg.bmp. Called after a build; a few seconds. */
 bool launcher_extract_art(const char *cue, char *msg, size_t cap);

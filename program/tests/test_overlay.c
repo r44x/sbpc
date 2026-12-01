@@ -139,5 +139,14 @@ int main(void)
     settings_load(&s, &c);
     CHECK(s.sfx == 100 && s.scale == SCALE_COUNT - 1);
 
+    /* unset removes one key and keeps the others in order (unrebound buttons leave no key behind) */
+    {
+        int before = c.count;
+        config_unset(&c, "audio_sfx");
+        config_unset(&c, "no_such_key");
+        CHECK(c.count == before - 1 && config_get(&c, "audio_sfx", NULL) == NULL);
+        CHECK(strcmp(config_get(&c, "video_scale", ""), "9") == 0);
+    }
+
     TEST_DONE();
 }
