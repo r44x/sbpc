@@ -20,6 +20,7 @@ void settings_defaults(play_settings *s)
     s->vsync = true;
     s->widescreen = false;
     s->scale = SCALE_SHARP;
+    s->hz60 = false;
     s->master = s->music = s->sfx = 100;
     s->ports = PORTS_AUTO;
 }
@@ -40,6 +41,7 @@ void settings_load(play_settings *s, const config *c)
     s->vsync = get_int(c, "video_vsync", 1, 0, 1) != 0;
     s->widescreen = get_int(c, "video_widescreen", 0, 0, 1) != 0;
     s->scale = get_int(c, "video_scale", SCALE_SHARP, 0, SCALE_COUNT - 1);
+    s->hz60 = get_int(c, "video_framerate", 0, 0, 1) != 0;
     s->master = get_int(c, "audio_master", 100, 0, 100);
     s->music = get_int(c, "audio_music", 100, 0, 100);
     s->sfx = get_int(c, "audio_sfx", 100, 0, 100);
@@ -54,6 +56,7 @@ void settings_store(const play_settings *s, config *c)
     PUT("video_vsync", s->vsync);
     PUT("video_widescreen", s->widescreen);
     PUT("video_scale", s->scale);
+    PUT("video_framerate", s->hz60);
     PUT("audio_master", s->master);
     PUT("audio_music", s->music);
     PUT("audio_sfx", s->sfx);
@@ -105,6 +108,14 @@ int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const cha
         snprintf(items[n++], OV_TEXT, "%-14s< %s >", "Scaling", scale_name(o->set.scale));
         snprintf(items[n++], OV_TEXT, "%-14s< %s >", "VSync", o->set.vsync ? "On" : "Off");
         snprintf(items[n++], OV_TEXT, "%-14s< %s >", "Ratio", o->set.widescreen ? "16:9 (experimental)" : "4:3");
+        if (o->game_hz == 60)   /* already 60 Hz: nothing to choose */
+            snprintf(items[n++], OV_TEXT, "%-14s60 Hz (original)", "Frame rate");
+        else if (o->set.hz60)
+            snprintf(items[n++], OV_TEXT, "%-14s< 60 Hz >", "Frame rate");
+        else if (o->game_hz)
+            snprintf(items[n++], OV_TEXT, "%-14s< Original (%d Hz) >", "Frame rate", o->game_hz);
+        else
+            snprintf(items[n++], OV_TEXT, "%-14s< Original >", "Frame rate");
         snprintf(items[n++], OV_TEXT, "Back");
         break;
     case OV_PAGE_AUDIO:
@@ -158,6 +169,10 @@ static void adjust(overlay *o, int dir)
         case 1: s->scale = (s->scale + dir + SCALE_COUNT) % SCALE_COUNT; break;
         case 2: s->vsync = !s->vsync; break;
         case 3: s->widescreen = !s->widescreen; break;
+        case 4:
+            if (o->game_hz == 60) return;   /* the saved choice stays for a 50 Hz disc */
+            s->hz60 = !s->hz60;
+            break;
         default: return;
         }
     } else if (o->page == OV_PAGE_AUDIO) {

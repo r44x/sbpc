@@ -328,6 +328,14 @@ void saturn_set_clock(saturn *m, bool mode352)
     m->cycles_per_line = m->pal ? (mode352 ? 1817 : 1705) : (mode352 ? 1820 : 1706);
 }
 
+void saturn_set_60hz(saturn *m, bool on)
+{
+    bool mode352 = m->cycles_per_line == 1817 || m->cycles_per_line == 1820;
+    m->force_60hz = on;
+    m->pal = m->version && m->version->pal && !on;
+    saturn_set_clock(m, mode352);
+}
+
 static uint32_t vdp2_reg_read(saturn *m, uint32_t off, int size)
 {
     off &= 0x1FF;
@@ -571,7 +579,7 @@ bool saturn_boot(saturn *m, iso_fs *fs, char *err, size_t errlen)
         for (uint32_t i = 0; i < im.regions[r].size; i++)
             sh2_wr8(ms, im.regions[r].base + i, im.regions[r].bytes[i]);
     img_free(&im);
-    m->pal = m->version && m->version->pal;   /* Europe: 50 Hz */
+    m->pal = m->version && m->version->pal && !m->force_60hz;   /* Europe: 50 Hz */
     saturn_set_clock(m, false);
 
     bios_install(m);

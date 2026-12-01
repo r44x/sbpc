@@ -920,6 +920,7 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
         return 1;
     }
     m->version = id.version;
+    m->force_60hz = getenv("SBPC_60HZ") != NULL;   /* developer: the "60 Hz" frame rate setting */
     if (!saturn_boot(m, &fs, err, sizeof err)) {
         fprintf(stderr, "%s\n", err);
         saturn_destroy(m);

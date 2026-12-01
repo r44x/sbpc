@@ -54,6 +54,20 @@ int main(void)
     CHECK(o.set.widescreen);
     overlay_items(&o, items, &title, &first);
     CHECK(strstr(items[3], "16:9") != NULL);
+    o.game_hz = 50;                                        /* Frame rate: the game's own, or 60 Hz */
+    overlay_items(&o, items, &title, &first);
+    CHECK(strstr(items[4], "Original (50 Hz)") != NULL);
+    overlay_key(&o, OV_DOWN);
+    overlay_key(&o, OV_RIGHT);
+    CHECK(o.set.hz60);
+    overlay_items(&o, items, &title, &first);
+    CHECK(strstr(items[4], "60 Hz") != NULL);
+    o.game_hz = 60;                                        /* a 60 Hz disc: fixed, left/right does nothing */
+    o.changed = false;
+    overlay_key(&o, OV_LEFT);
+    CHECK(o.set.hz60 && !o.changed);
+    overlay_items(&o, items, &title, &first);
+    CHECK(strstr(items[4], "60 Hz (original)") != NULL && strchr(items[4], '<') == NULL);
 
     /* Back returns to the main page on the Video line; Back again closes */
     overlay_key(&o, OV_BACK);
@@ -132,7 +146,7 @@ int main(void)
     config_init(&c);
     settings_store(&o.set, &c);
     settings_load(&s, &c);
-    CHECK(s.fullscreen && s.scale == SCALE_SHARP && s.master == 0 && s.music == 90 && s.sfx == 100);
+    CHECK(s.fullscreen && s.scale == SCALE_SHARP && s.master == 0 && s.music == 90 && s.sfx == 100 && s.hz60);
     CHECK(s.ports == PORTS_AUTO && s.widescreen);
     config_set(&c, "audio_sfx", "250");
     config_set(&c, "video_scale", "9");

@@ -85,6 +85,9 @@ static void apply_settings(const play_settings *s, SDL_Window *win, SDL_Renderer
     if (audio) SDL_SetAudioStreamGain(audio, (float)s->master / 100.0f);
     m->scsp.gain_music = s->music * 256 / 100;
     m->wide_extra = s->widescreen ? 53 : 0;   /* 320 + 2 * 53 = 426 wide: 16:9 */
+    /* 60 Hz: a European disc runs as in an NTSC Saturn. Its port wasn't adjusted for 50 Hz (the battle clock
+     * counts a second every 60 frames), so this is also the game's intended speed. */
+    if (m->force_60hz != s->hz60) saturn_set_60hz(m, s->hz60);
     m->scsp.gain_sfx = s->sfx * 256 / 100;
 }
 
@@ -212,6 +215,7 @@ int play_run(const char *what)
             if (mode && strcmp(mode, "bigpicture") == 0) s.fullscreen = true;
         }
         overlay_init(&ov, &s);
+        ov.game_hz = id.version->pal ? 50 : 60;
         if (s.widescreen && !s.fullscreen)
             SDL_SetWindowSize(win, 1280, 720);   /* a 16:9 window for a 16:9 picture */
         apply_settings(&ov.set, win, ren, audio, m);

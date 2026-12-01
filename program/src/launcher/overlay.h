@@ -15,6 +15,7 @@ typedef struct {
     bool fullscreen, vsync;
     bool widescreen;             /* experimental: 16:9 by drawing more of the background and sprites */
     int scale;                   /* scale_mode */
+    bool hz60;                   /* frame rate: false = the game's own (50 Hz in Europe), true = 60 Hz */
     int master, music, sfx;      /* volume, 0-100 */
     int ports;                   /* controller layout: PORTS_* (saturn.h) */
 } play_settings;
@@ -41,6 +42,7 @@ typedef struct {
     int rebind;                  /* 0, or 1 = keyboard / 2 = gamepads being rebound */
     int rebind_step;             /* SB_* button waiting for an input */
     bool reset_bindings;         /* "Reset bindings" chosen: the caller restores the defaults */
+    int game_hz;                 /* the game's own frame rate (50 or 60), for the Frame rate label; 0 = unknown */
 } overlay;
 
 void settings_defaults(play_settings *s);

@@ -206,6 +206,8 @@ typedef struct saturn {
     uint64_t frame;
     int cycles_per_line;
     bool pal;                 /* 50 Hz, 313 lines (set from the version at boot) */
+    bool force_60hz;          /* a PAL disc on a 60 Hz machine, like a European disc in an NTSC Saturn
+                                 (the "60 Hz" frame rate setting); see saturn_set_60hz */
     int64_t rtc_start;        /* the SMPC clock at frame 0 (the PC's time when the machine is created); it then
                                  follows emulated frames, so an input replay sees the same date and time */
     bool vblank, hblank;
@@ -265,6 +267,9 @@ int saturn_lines(const saturn *m);
 int saturn_fps(const saturn *m);
 /* SMPC clock change / BIOS CHGSYSCK: cycles per line for 320 or 352 dot mode on this standard. */
 void saturn_set_clock(saturn *m, bool mode352);
+/* Runs a PAL game at 60 Hz (263 lines, NTSC TVSTAT) or back at its own rate; takes effect from the next
+ * frame. No effect on a 60 Hz game. */
+void saturn_set_60hz(saturn *m, bool on);
 
 void bios_install(saturn *m);
 /* Controller layouts for 1-12 players: where each player's pad goes. */
