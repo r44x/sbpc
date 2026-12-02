@@ -72,11 +72,25 @@ def route(family, mode):
 
 
 def extras_picks(family):
-    """Left presses on the character select: from White Bomber the cursor wraps to the end of the order (14 Mecha,
-    13 Pretty Bomber, 12 Ziria; without the import 14 Mecha, 11 Yuna, 10 Manto), so the battle has them."""
+    """Without the import: Left presses on the character select; from White Bomber the cursor wraps to the right
+    end (Mecha, then Yuna, Manto), so the battle has them."""
     if family == 'west':
         return presses([2650, 2670, 2700], LEFT, 5)
     return presses([3050, 3070], LEFT, 8)
+
+
+def imported_route(family):
+    """The Battle route with the import: the cursor walks the pedestals left to right (0-5, Ziria, 6-11, Pretty
+    Bomber, Mecha). Player 1 presses Right 6 times from White Bomber to Ziria and picks; player 2's cursor starts
+    on the next free one (Bonk) and presses Right 6 times to Pretty Bomber. The route's A presses wait meanwhile."""
+    if family == 'west':
+        first, step, hold, a1, a2, resume = 2650, 15, 5, 2770, 2930, 3000
+    else:
+        first, step, hold, a1, a2, resume = 3050, 20, 8, 3190, 3390, 3450
+    p = [e for e in route(family, 'battle') if not first <= e[0] < resume]
+    p += presses(range(first, first + 6 * step, step), RIGHT, hold) + presses([a1], A, hold)
+    p += presses(range(a1 + 40, a1 + 40 + 6 * step, step), RIGHT, hold) + presses([a2], A, hold)
+    return p
 
 
 def input_string(events):
@@ -108,8 +122,8 @@ def scenarios():
         'normal-60hz': (9000, 300, 1200, lambda fam: route(fam, 'normal') + play_pattern(4000, 9000),
                         {'SBPC_60HZ': '1'}, ['eur']),
         # the extra characters (imported from Flash SegaSaturn - Ochikazuki-hen when it's in the games folder):
-        # player 1 moves left to Ziria, the next player to Pretty Bomber; only this scenario has them
-        'battle-extras': (5400, 300, 2400, lambda fam: route(fam, 'battle') + extras_picks(fam) + play_pattern(4200, 5400),
+        # player 1 moves right to Ziria, the next player to Pretty Bomber; only this scenario has them
+        'battle-extras': (5400, 300, 2400, lambda fam: imported_route(fam) + play_pattern(4200, 5400),
                           {'EXTRAS': '1'}, ['usa', 'eur', 'jpn', 'jdemo']),
         # the extra characters switched on without the import: Manto, Yuna and Mecha join the 10 (13 pedestals);
         # the same Left presses pick Mecha, Yuna and Manto

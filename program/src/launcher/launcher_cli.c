@@ -1188,6 +1188,16 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
                 if (e) e++;
             }
         }
+        if (getenv("SBPC_EXTRAS_AT")) {   /* developer: SBPC_EXTRAS_AT=frame:0|1,... flips the overlay's switch */
+            const char *e = getenv("SBPC_EXTRAS_AT");
+            while (e && *e) {
+                unsigned long fr = 0, on = 0;
+                if (sscanf(e, "%lu:%lu", &fr, &on) == 2 && fr == (unsigned long)m->frame)
+                    extras_set_enabled(m, on != 0);
+                e = strchr(e, ',');
+                if (e) e++;
+            }
+        }
         saturn_run_frame(m);
         if (getenv("SBPC_DUMP_AT") && (unsigned long)m->frame == strtoul(getenv("SBPC_DUMP_AT"), NULL, 10)) {
             /* developer: SBPC_DUMP_AT=frame writes low and high work RAM (2 MB) to wram_<frame>.bin in the logs */

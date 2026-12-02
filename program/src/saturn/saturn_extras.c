@@ -160,6 +160,7 @@ typedef struct extras_state {
     bool chars;                    /* Ziria and Pretty Bomber's files are here (imported) */
     bool enabled;                  /* the extra characters are switched on: Manto, Yuna and Mecha, and Ziria and
                                       Pretty Bomber when imported */
+    bool want;                     /* the player's switch: enabled follows it once no battle file is extended */
     bool forced_unlock;            /* we set the game's unlock bit for Manto and Yuna (cleared again when off) */
     bool patched_code;             /* the extra characters' code changes are in */
     bool hooked[HOOKS];
@@ -231,7 +232,7 @@ bool extras_load(saturn *m, const char *dir, char *err, int errlen)
         m->cpu[c].page[CART >> SH2_PAGE_SHIFT] = m->cart_ram;
     e->a = a;
     e->chars = dir != NULL;
-    e->enabled = dir != NULL;   /* the game window sets it from the player's settings */
+    e->enabled = e->want = dir != NULL;   /* the game window sets it from the player's settings */
     extras_free(m);
     m->extras = e;
     if (dir) LOGI(SUB_CORE, "extra characters loaded from %s", dir);
@@ -250,10 +251,10 @@ void extras_free(saturn *m)
 
 void extras_set_enabled(saturn *m, bool on)
 {
-    if (m->extras) m->extras->enabled = on;
+    if (m->extras) m->extras->want = on;
 }
 
-bool extras_active(const saturn *m) { return m->extras && m->extras->enabled; }
+bool extras_active(const saturn *m) { return m->extras && m->extras->want; }
 bool extras_imported(const saturn *m) { return m->extras && m->extras->chars; }
 
 /* ---- the extended lists ------------------------------------------------------------------------------------ */
@@ -611,7 +612,7 @@ static bool cart_lists(saturn *m, uint32_t base, uint32_t *spl, uint32_t *anl)
 {
     const uint8_t *rb = m->wram_l + (base & 0xFFFFF);
     uint32_t sub = be32(rb + 0x20) - base;
-    if (sub > 0x100000u - 8) return false;
+    if (sub > 0x100000u - 8 - (base & 0xFFFFF)) return false;   /* inside low work RAM */
     *spl = be32(rb + sub); *anl = be32(rb + sub + 4);
     return *spl >= CART && *spl < CART + CART_SIZE && *anl >= CART && *anl < CART + CART_SIZE;
 }
@@ -1171,23 +1172,28 @@ static bool unlocked(const saturn *m)
     return (be32(m->wram_h + (m->extras->a->unlock & 0xFFFFF)) & m->extras->a->unlock_bit) != 0;
 }
 
+static int extra_index(int c) { return c >= EXTRAS_FIRST && c < EXTRAS_FIRST + EXTRAS_COUNT ? c - EXTRAS_FIRST : -1; }
+
+/* Left to right on the select screen (all 15): characters 0-5, Ziria, 6-11, Pretty Bomber, Mecha. */
+static const int8_t VISUAL_ORDER[15] = {0, 1, 2, 3, 4, 5, 12, 6, 7, 8, 9, 10, 11, 13, 14};
+
+/* The characters on the select screen, left to right. */
 static int order(const saturn *m, int *out)
 {
     int n = 0;
-    for (int c = 0; c < 10; c++) out[n++] = c;
-    if (unlocked(m)) { out[n++] = 10; out[n++] = 11; }
-    for (int c = 0; c < EXTRAS_COUNT; c++)
-        if (c == MECHA || m->extras->chars) out[n++] = EXTRAS_FIRST + c;
+    for (int v = 0; v < 15; v++) {
+        int c = VISUAL_ORDER[v], x = extra_index(c);
+        if (c < 10 || (c < 12 && unlocked(m)) || x == MECHA || (x >= 0 && m->extras->chars)) out[n++] = c;
+    }
     return n;
 }
 
-/* Character c is on the select screen. */
-static bool shown(const saturn *m, int c)
+/* Where character c stands left to right (-1: before the first, 99: after the last, as the game's cursor asks). */
+static int rank(int c)
 {
-    int ord[16], n = order(m, ord);
-    for (int i = 0; i < n; i++)
-        if (ord[i] == c) return true;
-    return false;
+    for (int v = 0; v < 15; v++)
+        if (VISUAL_ORDER[v] == c) return v;
+    return c < 0 ? -1 : 99;
 }
 
 static void taken(const saturn *m, bool *t)
@@ -1208,8 +1214,7 @@ static int sel_next(const saturn *m, int cur)
     int ord[16], n = order(m, ord), i = 0;
     bool t[16];
     taken(m, t);
-    if (cur >= 0)
-        while (i < n && ord[i] <= cur) i++;
+    while (i < n && rank(ord[i]) <= rank(cur)) i++;
     for (; i < n; i++)
         if (!t[ord[i]]) return ord[i];
     return -1;
@@ -1221,7 +1226,7 @@ static int sel_prev(const saturn *m, int cur)
     int ord[16], n = order(m, ord), i = n - 1;
     bool t[16];
     taken(m, t);
-    while (i >= 0 && ord[i] >= cur) i--;
+    while (i >= 0 && rank(ord[i]) >= rank(cur)) i--;
     for (; i >= 0; i--)
         if (!t[ord[i]]) return ord[i];
     return -1;
@@ -1236,25 +1241,21 @@ static const int16_t LAYOUT15[15][2] = {
     {247, 1}, {261, 0}, {180, 0}, {275, 1}, {289, 0}};
 /* Any other count (13: without Ziria and Pretty Bomber): left to right in the same order, evenly spaced around
  * the same centre, rows alternating from the front. Characters not shown stand off screen. */
-static const int8_t VISUAL_ORDER[15] = {0, 1, 2, 3, 4, 5, 12, 6, 7, 8, 9, 10, 11, 13, 14};
 #define LAYOUT_CENTRE 194
 #define LAYOUT_HIDDEN (-80)
 
 static void write_layout(saturn *m)
 {
     uint8_t *t = m->cart_ram + LAYOUT;
-    int ord[16], n = order(m, ord), step = n <= 12 ? 16 : n == 13 ? 15 : 14, i = 0;
+    int ord[16], n = order(m, ord), step = n <= 12 ? 16 : n == 13 ? 15 : 14;
     for (int c = 0; c < 15; c++) {
         put16(t + c * 4, (uint16_t)(n == 15 ? LAYOUT15[c][0] : LAYOUT_HIDDEN));
         put16(t + c * 4 + 2, (uint16_t)(n == 15 ? LAYOUT15[c][1] : 0));
     }
     if (n == 15) return;
-    for (int v = 0; v < 15; v++) {
-        int c = VISUAL_ORDER[v];
-        if (!shown(m, c)) continue;
-        put16(t + c * 4, (uint16_t)(LAYOUT_CENTRE - (n - 1) * step / 2 + i * step));
-        put16(t + c * 4 + 2, (uint16_t)(i & 1));
-        i++;
+    for (int i = 0; i < n; i++) {
+        put16(t + ord[i] * 4, (uint16_t)(LAYOUT_CENTRE - (n - 1) * step / 2 + i * step));
+        put16(t + ord[i] * 4 + 2, (uint16_t)(i & 1));
     }
 }
 
@@ -1338,7 +1339,6 @@ static bool master_sprites(saturn *m, extras_state *e)
     return changed;
 }
 
-static int extra_index(int c) { return c >= EXTRAS_FIRST && c < EXTRAS_FIRST + EXTRAS_COUNT ? c - EXTRAS_FIRST : -1; }
 
 /* White Bomber's set changed on the select screen: point his animations at the other frames, load them (from
  * base2's bank), and restart the objects playing the old ones. set_anim (object index, animation) does nothing
@@ -1997,6 +1997,15 @@ void extras_frame(saturn *m)
         uint8_t *u = m->wram_h + (e->a->unlock & 0xFFFFF);
         put32(u, be32(u) | e->a->unlock_bit);
     }
+    /* Switched while base2 or battle1 is in, extended for the other setting (the Battle Game's menus, the
+     * select screen, a match): the screens have them, and their objects, as they are. The switch takes effect
+     * once neither is (another mode, or the next time the Battle Game loads them). */
+    uint32_t spl, anl;
+    if (e->want != e->enabled && !cart_lists(m, FILE_INFO[F_BASE2].base, &spl, &anl) &&
+        !cart_lists(m, FILE_INFO[F_BATTLE1].base, &spl, &anl)) {
+        e->enabled = e->want;
+        LOGI(SUB_CORE, "extra characters: %s", e->enabled ? "on" : "off");
+    }
     bool on = e->enabled, kernel = true;
     for (int i = 0; i < HOOKS; i++) {      /* the kernel is in: the hooked functions are there */
         uint16_t w = be16(m->wram_h + (fn_addr(e->a, i) & 0xFFFFF));
@@ -2046,7 +2055,7 @@ void extras_frame(saturn *m)
         ok = ok && build_base2(m, e) && (!on || build_battle1(m, e)) && build_palettes(m, e);
         if (!ok && on) {
             LOGW(SUB_CORE, "extra characters: couldn't extend the battle files; switched off");
-            e->enabled = false;
+            e->enabled = e->want = false;
         } else if (!ok) {
             LOGW(SUB_CORE, "colour swaps: couldn't add the Master Game's Bomberman");
             free(e->master1);
