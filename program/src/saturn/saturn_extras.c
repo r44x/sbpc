@@ -1767,7 +1767,7 @@ static void hide_locked(saturn *m, extras_state *e)
 #define HOLE_WIDTH (HOLE_CELLS_W * 8)
 #define HOLE_W 24
 #define HOLE_H 12
-#define HOLE_ORIGINALS 10
+#define HOLE_ORIGINALS 15         /* the game's holes, as a 15-entry table (entries off screen: none) */
 #define HOLE_VRAM 0x36000u         /* VDP2: the strip's new cells (112 x 32 bytes), unused while the stadium is up
                                       (USA 0x34020-0x3585F hold its cells) */
 static const int HOLE_TOP[2] = {130, 114};
@@ -1790,6 +1790,7 @@ static void move_holes(uint8_t *px, int w, int h, int y0, const uint8_t *orig, c
             bool hole = false;
             for (int i = 0; i < HOLE_ORIGINALS && !hole; i++) {
                 int cx = (int16_t)be16(orig + i * 4) - HOLE_LEFT, top = HOLE_TOP[be16(orig + i * 4 + 2) & 1] - y0;
+                if (cx < 0) continue;
                 hole = x >= cx - HOLE_W / 2 && x < cx + HOLE_W / 2 && y >= top && y < top + HOLE_H;
             }
             if (!hole) n[px[y * w + x] & 15]++;
@@ -1799,6 +1800,7 @@ static void move_holes(uint8_t *px, int w, int h, int y0, const uint8_t *orig, c
     }
     for (int i = 0; i < HOLE_ORIGINALS; i++) {   /* lift the holes out */
         int x = (int16_t)be16(orig + i * 4) - HOLE_LEFT - HOLE_W / 2, row = row_of[i] = be16(orig + i * 4 + 2) & 1;
+        if (x + HOLE_W / 2 < 0) { row_of[i] = -1; continue; }
         count[row]++;
         for (int ty = 0; ty < HOLE_H; ty++) {
             int y = HOLE_TOP[row] - y0 + ty;
@@ -1830,7 +1832,7 @@ static bool holes_original(const uint8_t *px, int w, int h, int y0, const uint8_
     for (int i = 0; i < HOLE_ORIGINALS; i++) {
         int x = (int16_t)be16(orig + i * 4) - HOLE_LEFT;
         bool seen = false;
-        if (be16(orig + i * 4 + 2) & 1) continue;
+        if (x < 0 || (be16(orig + i * 4 + 2) & 1)) continue;
         for (int y = HOLE_TOP[0] + 7 - y0; y <= HOLE_TOP[0] + 9 - y0; y += 2)
             seen = seen || (x >= 13 && x < w && y >= 0 && y < h && px[y * w + x] != px[y * w + x - 13]);
         if (!seen) return false;
@@ -1970,19 +1972,17 @@ static void rim_holes(saturn *m, extras_state *e, int r, bool on, const uint8_t 
     memcpy(e->rim[r].layout, lay, sizeof e->rim[r].layout);
 }
 
-/* The holes follow the layout in use: ours while the extras are on, the game's own 12-character one (layout_ptrs[0])
- * when Manto and Yuna are unlocked without them, and the game's own holes with its 10 (lay NULL). */
+/* The game draws the floor with a hole per pedestal of its own layout: 10, or 12 once Manto and Yuna are unlocked
+ * (layout_ptrs[1] / [0]). With the extras on, the holes move to our layout (lay); otherwise they stay the game's. */
 static void select_holes(saturn *m, extras_state *e, const uint8_t *lay)
 {
-    static uint8_t own12[15 * 4];
-    const uint8_t *orig = m->wram_h + (e->a->layout_ptrs[1].old & 0xFFFFF);
+    static uint8_t orig[15 * 4];
+    int n = unlocked(m) ? 12 : 10;
+    const uint8_t *own = m->wram_h + (e->a->layout_ptrs[n == 12 ? 0 : 1].old & 0xFFFFF);
     if (!stadium_map(m)) return;
-    if (lay && lay != m->cart_ram + LAYOUT) {   /* the game's 12, as a 15-entry table (the rest off screen) */
-        for (int c = 0; c < 15; c++) {
-            put16(own12 + c * 4, c < 12 ? be16(lay + c * 4) : (uint16_t)LAYOUT_HIDDEN);
-            put16(own12 + c * 4 + 2, c < 12 ? be16(lay + c * 4 + 2) : 0);
-        }
-        lay = own12;
+    for (int c = 0; c < 15; c++) {   /* the game's table, as 15 entries (the rest off screen) */
+        put16(orig + c * 4, c < n ? be16(own + c * 4) : (uint16_t)LAYOUT_HIDDEN);
+        put16(orig + c * 4 + 2, c < n ? be16(own + c * 4 + 2) : 0);
     }
     nbg_holes(m, e, lay != NULL, orig, lay);
     for (int r = 0; r < RIMS; r++) rim_holes(m, e, r, lay != NULL, orig, lay);
@@ -2027,8 +2027,7 @@ void extras_frame(saturn *m)
     } else if (palettes_ready(m, e)) {
         build_palettes(m, e);
     }
-    select_holes(m, e, !kernel ? NULL : on ? m->cart_ram + LAYOUT :
-                       unlocked(m) ? m->wram_h + (e->a->layout_ptrs[0].old & 0xFFFFF) : NULL);
+    select_holes(m, e, on && kernel ? m->cart_ram + LAYOUT : NULL);
     master_sprites(m, e);
     if (!on && !e->master1)
         return;
