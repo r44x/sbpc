@@ -915,7 +915,9 @@ static int cmd_generate(const char *cue)
  * "sbpc --cli prepare [--game=]<image>" builds the game like Build & Play, printing "progress <0..1> <text>"
  * lines, and records the version in <data>/prepared.txt once it's done; "sbpc --play built" plays it from the
  * game's own copy of the disc. Without an image it builds that version again from its own copy, so a new
- * SBPC release rebuilds without the player's dump. */
+ * SBPC release rebuilds without the player's dump. "--extras=<image>" (RecompLauncher's optional input) also
+ * imports Ziria and Pretty Bomber from the Flash SegaSaturn demo disc; a disc that can't be used only warns, and the
+ * first import switches the extra characters on unless the player already chose. */
 static bool prepared_path(char *out) { return fs_join(out, paths_data_dir(), "prepared.txt"); }
 
 bool launcher_prepared_image(char *out, size_t cap)
@@ -958,7 +960,7 @@ static void prepare_progress(int step, int module, int modules, void *user)
     fflush(stdout);
 }
 
-static int cmd_prepare(const char *image)
+static int cmd_prepare(const char *image, const char *extras, config *cfg)
 {
     char cue[SBPC_PATH_MAX], path[SBPC_PATH_MAX], msg[512];
     disc_identity id;
@@ -999,6 +1001,20 @@ static int cmd_prepare(const char *image)
     }
     fprintf(f, "%s\n", id.version->id);
     fclose(f);
+    if (extras) {
+        printf("progress 0.98 Importing Ziria and Pretty Bomber\n");
+        fflush(stdout);
+        if (launcher_import_extras(extras, msg, sizeof msg)) {
+            if (!config_get(cfg, "game_extras", NULL)) {   /* the first import: on, unless the player chose already */
+                config_set(cfg, "game_extras", "1");
+                if (!config_save(cfg, launcher_config_path()))
+                    LOGW(SUB_LAUNCHER, "could not save settings to %s", launcher_config_path());
+            }
+            printf("Extra characters: %s\n", msg);
+        } else {
+            printf("Extra characters not imported (the game plays without them): %s\n", msg);
+        }
+    }
     printf("progress 1 Ready to play: %s\n", id.version->name);
     return 0;
 }
@@ -1421,9 +1437,11 @@ static void usage(void)
            "  files <image>             list the files on the disc\n"
            "  analyse <image>           find the game's code; reports go to the data folder\n"
            "  generate <image>          write and compile the recompiled code for every module\n"
-           "  prepare [--game=<image>]  build like the launcher, printing progress lines (RecompLauncher's\n"
+           "  prepare [--game=<image>] [--extras=<demo disc>]\n"
+           "                            build like the launcher, printing progress lines (RecompLauncher's\n"
            "                            setup step); no image: build the last prepared game again from\n"
-           "                            its own copy. 'sbpc --play built' then plays it\n"
+           "                            its own copy. 'sbpc --play built' then plays it. --extras also\n"
+           "                            imports Ziria and Pretty Bomber from the Flash SegaSaturn demo disc\n"
            "  art <image>               save the launcher wallpaper from a built game (runs it headless)\n"
            "  boot <image> [frames] [--screenshot] [--screenshot-every=N]\n"
            "                            run the game headless and report; screenshots go to the\n"
@@ -1524,13 +1542,15 @@ int launcher_cli(int argc, char **argv)
     if (strcmp(argv[0], "generate") == 0)
         return cmd_generate(argv[1]);
     if (strcmp(argv[0], "prepare") == 0) {
-        const char *image = NULL;
+        const char *image = NULL, *extras = NULL;
         for (int i = 1; i < argc; i++) {
             if (strncmp(argv[i], "--game=", 7) == 0) image = argv[i] + 7;
             else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc) image = argv[++i];
+            else if (strncmp(argv[i], "--extras=", 9) == 0) extras = argv[i] + 9;
+            else if (strcmp(argv[i], "--extras") == 0 && i + 1 < argc) extras = argv[++i];
             else image = argv[i];
         }
-        return cmd_prepare(image && *image ? image : NULL);
+        return cmd_prepare(image && *image ? image : NULL, extras && *extras ? extras : NULL, &cfg);
     }
     if (strcmp(argv[0], "boot") == 0 && argc >= 2)
     {

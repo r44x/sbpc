@@ -41,6 +41,8 @@ If you own that disc, SBPC adds them to every version you play, as real characte
 
 The same switch turns them all off again; your choice is saved with your settings.
 
+With [RecompLauncher](https://recomplauncher.com/game/sbpc), pick the demo disc on Easy Setup's optional **Add-ons** step instead: it's imported during setup and Extra characters is switched on. RecompLauncher's settings page has the same switch.
+
 ## Download
 
 Releases are on the [Releases page](https://github.com/r44x/sbpc/releases): a zip for Windows (x64, nothing to install; the portable zip keeps everything next to `sbpc.exe`) and an AppImage for Linux (x86-64; make it executable and run it). [RecompLauncher](https://recomplauncher.com/game/sbpc) installs, sets up and updates SBPC for you: pick your disc and press Play.

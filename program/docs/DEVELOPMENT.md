@@ -36,7 +36,7 @@ The build puts `sbpc` (`sbpc.exe`) and its compiler, `sbpc-tcc`, in `builds/`. R
 sbpc --cli scan <folder>          # identify every disc in a folder
 sbpc --cli identify <disc>        # details of one disc (.cue or .chd)
 sbpc --cli generate <disc>        # recompile without playing
-sbpc --cli prepare --game=<disc>  # the same, with progress lines (RecompLauncher's setup step)
+sbpc --cli prepare --game=<disc> [--extras=<demo disc>]  # the same, with progress lines (RecompLauncher's setup step)
 sbpc --cli extract <x.chd> <out.cue>  # convert a CHD to cue/bin
 sbpc --cli import-extras <disc>   # import Ziria and Pretty Bomber from the Flash SegaSaturn demo disc
 sbpc --cli boot <disc> 600 --screenshot   # run headless for 600 frames

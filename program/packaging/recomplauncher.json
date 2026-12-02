@@ -8,11 +8,19 @@
       "id": "game",
       "label": "Your Saturn Bomberman disc (USA, Europe, Japan or the Japanese demo): pick the .cue file with its .bin tracks beside it, or a .chd.",
       "formats": [{ "type": "file", "extensions": ["cue", "chd"] }]
+    },
+    {
+      "id": "extras",
+      "role": "other",
+      "optional": true,
+      "label": "Optional: your Flash SegaSaturn - Ochikazuki-hen disc (Japan, 1996), for Ziria and Pretty Bomber: the .cue file with its .bin tracks beside it, or a .chd.",
+      "help": "A magazine demo disc with an early build of the game, holding two Battle Game characters cut before release. Skip it and you still get Mecha, Manto and Yuna with Extra characters on.",
+      "formats": [{ "type": "file", "extensions": ["cue", "chd"] }]
     }
   ],
   "prepare": {
     "program": ["sbpc.exe", "SBPC-linux-x86_64.AppImage", "usr/bin/sbpc"],
-    "args": ["--data", "{data}", "--cli", "prepare", "--game={input:game}"],
+    "args": ["--data", "{data}", "--cli", "prepare", "--game={input:game}", "--extras={input:extras}"],
     "label": "Recompiling the game from your disc",
     "done": ["{data}/prepared.txt"],
     "keeps_copy": true
@@ -119,6 +127,17 @@
         { "label": "Two multitaps", "set": { "input_ports": "4" } }
       ],
       "defaults": { "input_ports": "0" }
+    },
+    {
+      "id": "extras",
+      "label": "Extra Characters",
+      "group": "Game",
+      "help": "Battle Game: adds Mecha, a robot Bomberman made for SBPC, and unlocks Manto and Yuna; with the Flash SegaSaturn disc picked at setup, also Ziria and Pretty Bomber. Off is the game as it shipped.",
+      "choices": [
+        { "label": "Off", "set": { "game_extras": "0" } },
+        { "label": "On", "set": { "game_extras": "1" } }
+      ],
+      "defaults": { "game_extras": "0" }
     },
     {
       "id": "keys",
