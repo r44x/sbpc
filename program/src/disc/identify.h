@@ -11,12 +11,14 @@ typedef enum {
     ID_UNKNOWN_VERSION, /* Saturn Bomberman, but this version/region isn't recorded yet */
     ID_OTHER_GAME,      /* a Saturn disc, but not Saturn Bomberman */
     ID_NOT_SATURN,      /* first data track isn't a Saturn disc */
-    ID_BAD_IMAGE        /* cue/bin problem: missing files, bad sizes, missing tracks, bad hash */
+    ID_BAD_IMAGE,       /* cue/bin problem: missing files, bad sizes, missing tracks, bad hash */
+    ID_EXTRAS           /* a disc SBPC imports extra content from (extras is set) */
 } id_status;
 
 typedef struct {
     id_status status;
     const game_version *version; /* set when status == ID_SUPPORTED */
+    const extras_disc *extras;   /* set when status == ID_EXTRAS */
     bool have_header;
     saturn_header header;
     char data_sha1[41];          /* empty if not computed */

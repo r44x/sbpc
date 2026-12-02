@@ -8,7 +8,7 @@
 #include "core/config.h"
 
 typedef enum { OV_UP, OV_DOWN, OV_LEFT, OV_RIGHT, OV_OK, OV_BACK } ov_key;
-typedef enum { OV_PAGE_MAIN, OV_PAGE_VIDEO, OV_PAGE_AUDIO, OV_PAGE_INPUT, OV_PAGE_INFO } ov_page;
+typedef enum { OV_PAGE_MAIN, OV_PAGE_VIDEO, OV_PAGE_AUDIO, OV_PAGE_INPUT, OV_PAGE_GAME, OV_PAGE_INFO } ov_page;
 typedef enum { SCALE_SHARP, SCALE_SMOOTH, SCALE_INTEGER, SCALE_STRETCH, SCALE_SHARP_BILINEAR, SCALE_COUNT } scale_mode;
 
 typedef struct {
@@ -18,6 +18,7 @@ typedef struct {
     bool hz60;                   /* frame rate: true = 60 Hz (default), false = the game's own (50 Hz in Europe) */
     int master, music, sfx;      /* volume, 0-100 */
     int ports;                   /* controller layout: PORTS_* (saturn.h) */
+    bool extras;                 /* the extra Battle characters (Ziria, Pretty Bomber), when imported */
 } play_settings;
 
 /* Saturn buttons in rebinding order. */
@@ -43,6 +44,7 @@ typedef struct {
     int rebind_step;             /* SB_* button waiting for an input */
     bool reset_bindings;         /* "Reset bindings" chosen: the caller restores the defaults */
     int game_hz;                 /* the game's own frame rate (50 or 60), for the Frame rate label; 0 = unknown */
+    bool extras_available;       /* this version has the extra characters: the Game page shows */
     int swap_player, swap_dir;   /* Input page: left/right on player line swap_player asks the caller to swap
                                     its gamepad with the next (+1) or previous (-1) player's; -1 = none */
 } overlay;
@@ -61,5 +63,7 @@ int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const cha
 /* While rebinding: the caller captured an input for o->rebind_step (or skipped it); moves on, and ends
  * rebinding (setting changed) after the last button. */
 void overlay_rebind_next(overlay *o);
+/* The main page's line for that page (1-based after Resume), or -1 when it isn't shown (Game without the extras). */
+int overlay_main_line(const overlay *o, ov_page page);
 
 #endif

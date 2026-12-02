@@ -23,10 +23,12 @@ int main(void)
     overlay_toggle(&o);
     CHECK(o.open && o.page == OV_PAGE_MAIN && o.sel == 0);
     n = overlay_items(&o, items, &title, &first);
-    CHECK(n == 6 && first == 0);
+    CHECK(n == 6 && first == 0);                   /* no Game page: the version has no extras */
     CHECK_STR(title, "Paused");
     CHECK_STR(items[3], "Input");
+    CHECK_STR(items[4], "Info");
     CHECK_STR(items[5], "Quit game");
+    CHECK(overlay_main_line(&o, OV_PAGE_GAME) == -1 && overlay_main_line(&o, OV_PAGE_INFO) == 4);
 
     /* wraps around */
     overlay_key(&o, OV_UP);
@@ -160,8 +162,28 @@ int main(void)
     overlay_key(&o, OV_OK);
     CHECK(o.page == OV_PAGE_MAIN);
 
+    CHECK(o.sel == 4);                             /* back on Info's line */
+
+    /* Game: the extra characters switch, a page only when the version has them */
+    o.extras_available = true;
+    o.changed = false;
+    n = overlay_items(&o, items, &title, &first);
+    CHECK(n == 7);
+    CHECK_STR(items[4], "Game");
+    CHECK_STR(items[5], "Info");
+    CHECK(overlay_main_line(&o, OV_PAGE_GAME) == 4 && overlay_main_line(&o, OV_PAGE_INFO) == 5);
+    o.sel = 4;
+    overlay_key(&o, OV_OK);
+    CHECK(o.page == OV_PAGE_GAME && o.sel == 0 && !o.set.extras);   /* off until the player switches them on */
+    n = overlay_items(&o, items, &title, &first);
+    CHECK(n == 2 && first == 0);
+    overlay_key(&o, OV_RIGHT);
+    CHECK(o.set.extras && o.changed);
+    overlay_key(&o, OV_BACK);
+    CHECK(o.page == OV_PAGE_MAIN && o.sel == 4);
+
     /* Quit game */
-    o.sel = 5;
+    o.sel = 6;
     overlay_key(&o, OV_OK);
     CHECK(o.quit && !o.open);
 

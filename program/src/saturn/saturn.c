@@ -1,12 +1,14 @@
 /* Saturn memory map, on-chip SH-2 peripherals, VDP status stubs, scheduler and reporting. */
 #include "saturn/saturn.h"
 #include "saturn/saturn_bup.h"
+#include "saturn/saturn_extras.h"
 #include "core/fs.h"
 #include "analysis/boot.h"
 #include "core/log.h"
 #include "sh2/sh2_interp.h"
 
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -371,6 +373,13 @@ static void vdp1_reg_write(saturn *m, uint32_t off, uint32_t v, int size)
 
 /* ---- the bus ----------------------------------------------------------------------------------------- */
 
+static uint32_t g_wread_lo, g_wread_hi;   /* SBPC_WATCHREAD (developer) */
+static int g_wread_n, g_wread_max;
+static uint64_t g_wread_from;
+static uint32_t g_wvdp1;
+static int g_wvdp1_n;
+static uint64_t g_wvdp1_from;
+
 static uint32_t bus_read(sh2_state *s, uint32_t addr, int size)
 {
     saturn *m = M(s);
@@ -386,6 +395,24 @@ static uint32_t bus_read(sh2_state *s, uint32_t addr, int size)
         return 0; /* cache address array / purge */
     a = addr & 0x1FFFFFFFu;
 
+    if (a >= 0x00200000u && a < 0x00400000u) {          /* low work RAM, only when SBPC_WATCHREAD unmapped it */
+        v = buf_rd(m->wram_l, a & 0xFFFFF, size);
+        if ((a & 0xFFFFF) + 0x00200000u >= g_wread_lo && (a & 0xFFFFF) + 0x00200000u < g_wread_hi && g_wread_n < g_wread_max && m->frame >= g_wread_from) {
+            g_wread_n++;
+            fprintf(stderr, "read %08X = %08X (%d)  pc %08X pr %08X r14 %08X frame %u %s\n", (unsigned)a, (unsigned)v, size,
+                    (unsigned)s->pc, (unsigned)s->pr, (unsigned)s->r[14], (unsigned)m->frame, s->id ? "slave" : "master");
+        }
+        return v;
+    }
+    if (a >= 0x06000000u && a < 0x08000000u) {          /* high work RAM, only when SBPC_WATCHREAD unmapped it */
+        v = buf_rd(m->wram_h, a & 0xFFFFF, size);
+        if ((a & 0xFFFFF) + 0x06000000u >= g_wread_lo && (a & 0xFFFFF) + 0x06000000u < g_wread_hi && g_wread_n < g_wread_max && m->frame >= g_wread_from) {
+            g_wread_n++;
+            fprintf(stderr, "read %08X = %08X (%d)  pc %08X pr %08X r14 %08X frame %u %s\n", (unsigned)a, (unsigned)v, size,
+                    (unsigned)s->pc, (unsigned)s->pr, (unsigned)s->r[14], (unsigned)m->frame, s->id ? "slave" : "master");
+        }
+        return v;
+    }
     if (a >= 0x00100000u && a < 0x00180000u) {          /* SMPC: odd bytes */
         v = size == 1 ? smpc_read(m, a & 0x7F) : smpc_read(m, (a & 0x7F) | 1);
         if (size == 2) v &= 0xFF;
@@ -423,6 +450,8 @@ static uint32_t bus_read(sh2_state *s, uint32_t addr, int size)
         v = vdp2_reg_read(m, a, size);
     } else if (a >= 0x05FE0000u && a < 0x05FF0000u) {
         v = scu_read(m, a & 0xFF, size);
+    } else if (m->cart_ram && a >= 0x02400000u && a < 0x02500000u) {   /* extra characters' data */
+        return buf_rd(m->cart_ram, a & 0xFFFFF, size);
     } else if (a >= 0x02000000u && a < 0x05000000u) {    /* no cartridge */
         v = size == 1 ? 0xFF : size == 2 ? 0xFFFF : 0xFFFFFFFFu;
     } else {
@@ -449,8 +478,19 @@ static void bus_write(sh2_state *s, uint32_t addr, uint32_t v, int size)
         return;
     a = addr & 0x1FFFFFFFu;
 
+    if (a >= 0x00200000u && a < 0x00400000u) { buf_wr(m->wram_l, a & 0xFFFFF, v, size); return; }
+    if (a >= 0x06000000u && a < 0x08000000u) { buf_wr(m->wram_h, a & 0xFFFFF, v, size); return; }
+    if (m->cart_ram && a >= 0x02400000u && a < 0x02500000u) { buf_wr(m->cart_ram, a & 0xFFFFF, v, size); return; }
     if (a >= 0x05A00000u && a < 0x05B00000u) { buf_wr(m->sound_ram, a & 0x7FFFF, v, size); return; }
-    if (a >= 0x05C00000u && a < 0x05C80000u) { buf_wr(m->vdp1_vram, a & 0x7FFFF, v, size); return; }
+    if (a >= 0x05C00000u && a < 0x05C80000u) {
+        if (g_wvdp1 && (a & 0x7FFFF) <= g_wvdp1 && (a & 0x7FFFF) + (uint32_t)size > g_wvdp1 && g_wvdp1_n < 200 && m->frame >= g_wvdp1_from) {
+            g_wvdp1_n++;   /* developer: SBPC_WATCHVDP1=offset logs writes to that VDP1 VRAM byte */
+            fprintf(stderr, "vdp1 %05X <- %08X (%d)  pc %08X pr %08X frame %u\n", (unsigned)(a & 0x7FFFF), (unsigned)v, size,
+                    (unsigned)s->pc, (unsigned)s->pr, (unsigned)m->frame);
+        }
+        buf_wr(m->vdp1_vram, a & 0x7FFFF, v, size);
+        return;
+    }
     if (a >= 0x05C80000u && a < 0x05D00000u) { buf_wr(vdp1_draw_fb(m), a & 0x3FFFF, v, size); return; }
     if (a >= 0x05E00000u && a < 0x05F00000u) { buf_wr(m->vdp2_vram, a & 0x7FFFF, v, size); return; }
     if (a >= 0x05F00000u && a < 0x05F80000u) { buf_wr(m->vdp2_cram, a & 0xFFF, v, size); return; }
@@ -520,7 +560,8 @@ saturn *saturn_create(void)
     m->vdp1_fb = calloc(1, 512 * 1024);
     m->vdp1_field = calloc(1, 256 * 1024);
     m->fb_field[0] = m->fb_field[1] = m->field_parity = -1;
-    m->rtc_start = (int64_t)time(NULL);
+    /* developer: SBPC_RTC=<unix time> starts the clock there (the game reads it; the deep test pins it) */
+    m->rtc_start = getenv("SBPC_RTC") ? (int64_t)atoll(getenv("SBPC_RTC")) : (int64_t)time(NULL);
     m->vdp2_vram = calloc(1, 512 * 1024);
     m->vdp2_cram = calloc(1, 4096);
     m->sound_ram = calloc(1, 512 * 1024);
@@ -531,6 +572,22 @@ saturn *saturn_create(void)
         return NULL;
     }
     bup_format(m->backup);   /* the BIOS formats a blank internal memory at power-on */
+    if (getenv("SBPC_WATCHVDP1"))
+    {   /* SBPC_WATCHVDP1=offset[,from frame] */
+        char *end;
+        g_wvdp1 = (uint32_t)strtoul(getenv("SBPC_WATCHVDP1"), &end, 16);
+        g_wvdp1_from = *end == ',' ? strtoull(end + 1, NULL, 10) : 0;
+    }
+    if (getenv("SBPC_WATCHREAD") && !g_wread_hi) {
+        /* Developer: SBPC_WATCHREAD=lo,hi[,max[,from frame]] logs reads of low work RAM in [lo,hi) (low work RAM then
+         * leaves the fast path, so run with SBPC_INTERP=1). */
+        const char *w = getenv("SBPC_WATCHREAD");
+        char *end;
+        g_wread_lo = (uint32_t)strtoul(w, &end, 16);
+        g_wread_hi = *end == ',' ? (uint32_t)strtoul(end + 1, &end, 16) : g_wread_lo + 4;
+        g_wread_max = *end == ',' ? (int)strtol(end + 1, &end, 10) : 200;
+        g_wread_from = *end == ',' ? strtoull(end + 1, NULL, 10) : 0;
+    }
     rt_dispatch_init(&m->dispatch);
     m->dispatch.hle = hle_hook;
     for (int c = 0; c < 2; c++) {
@@ -540,8 +597,9 @@ saturn *saturn_create(void)
         s->user = m;
         s->bus = BUS;
         s->dispatch = &m->dispatch;
-        s->page[0x002] = s->page[0x003] = m->wram_l;           /* low work RAM (+ mirror) */
-        for (uint32_t p = 0x060; p < 0x080; p++)
+        if (!g_wread_hi || g_wread_lo >= 0x06000000u)
+            s->page[0x002] = s->page[0x003] = m->wram_l;       /* low work RAM (+ mirror) */
+        for (uint32_t p = 0x060; p < 0x080 && !(g_wread_hi && g_wread_lo >= 0x06000000u); p++)
             s->page[p] = m->wram_h;                            /* high work RAM and mirrors */
     }
     m->cycles_per_line = 1706; /* 26.8 MHz / (263 * 59.94) */
@@ -557,6 +615,8 @@ void saturn_destroy(saturn *m)
     if (!m)
         return;
     saturn_backup_flush(m);
+    extras_free(m);
+    free(m->cart_ram);
     free(m->wram_l); free(m->wram_h); free(m->vdp1_vram); free(m->vdp1_fb); free(m->vdp1_field);
     free(m->vdp2_vram); free(m->vdp2_cram); free(m->sound_ram); free(m->backup);
     rt_dispatch_free(&m->dispatch);
@@ -717,6 +777,7 @@ void saturn_run_frame(saturn *m)
     for (m->line = 0; m->line < lines; m->line++) {
         if (m->line == 0) {
             m->vblank = false;
+            extras_frame(m);
             cdb_tick(m);
             vdp1_frame_end(m);
             if ((m->vdp1_regs[5] & 3) == 2)

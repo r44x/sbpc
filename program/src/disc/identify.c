@@ -12,6 +12,7 @@ const char *id_status_name(id_status s)
     case ID_OTHER_GAME: return "other-game";
     case ID_NOT_SATURN: return "not-saturn";
     case ID_BAD_IMAGE: return "bad-image";
+    case ID_EXTRAS: return "extras";
     }
     return "?";
 }
@@ -67,6 +68,23 @@ void identify_disc(const char *cue_path, disc_identity *id, disc_progress_cb pro
     LOGD(SUB_DISC, "%s: product=%s version=%s areas=%s title=%s", fs_basename(cue_path),
          id->header.product, id->header.version, id->header.areas, id->header.title);
 
+    for (int i = 0; i < EXTRAS_DISC_COUNT; i++) {
+        const extras_disc *x = &EXTRAS_DISCS[i];
+        if (strcmp(x->product, id->header.product) != 0 || strcmp(x->version, id->header.version) != 0)
+            continue;
+        if (!disc_hash_track(&d, data, id->data_sha1, progress, user)) {
+            snprintf(id->reason, sizeof id->reason, "could not read the whole data track (cancelled or damaged)");
+            goto done;
+        }
+        if (strcmp(x->data_sha1, id->data_sha1) != 0) {
+            snprintf(id->reason, sizeof id->reason, "%s, but the data doesn't match a good dump (sha1 %s)",
+                     x->name, id->data_sha1);
+            goto done;
+        }
+        id->status = ID_EXTRAS;
+        id->extras = x;
+        goto done;
+    }
     if (!looks_like_bomberman(&id->header)) {
         bool listed = false;
         for (int i = 0; i < GAME_VERSION_COUNT; i++)

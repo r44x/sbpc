@@ -24,6 +24,8 @@ typedef struct {
      * it dealt with s->pc. */
     int (*hle)(sh2_state *s);
     void (*probe)(sh2_state *s);  /* developer hook: called before each step when set */
+    /* Optional: game functions replaced at run time (extra characters). Returns 1 if it ran s->pc. */
+    int (*override)(sh2_state *s);
     void (*on_interp)(sh2_state *s); /* developer hook: called before each interpreted instruction */
 } rt_dispatch;
 

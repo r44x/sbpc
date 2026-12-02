@@ -66,3 +66,10 @@ const game_version GAME_VERSIONS[] = {
 };
 
 const int GAME_VERSION_COUNT = COUNT(GAME_VERSIONS);
+
+const extras_disc EXTRAS_DISCS[] = {
+    {"Flash SegaSaturn - Ochikazuki-hen (Japan)", "610616699", "V1.001", "b74678b42977ed3f1450386825f0d7841387c693",
+     "flash-sega-saturn-ochikazuki-hen", "/G1/0KRNL.BIN", "/G1/PROGRAM.BIN", 0x8BCEC, 64},
+};
+
+const int EXTRAS_DISC_COUNT = COUNT(EXTRAS_DISCS);

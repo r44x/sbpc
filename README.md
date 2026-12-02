@@ -2,61 +2,56 @@
 
 <a href="https://recomplauncher.com/game/sbpc"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Play *Saturn Bomberman* natively on Windows and Linux. SBPC recompiles the game's own code into native code **on your PC, from your own disc**, with no BIOS file needed. This repository contains no game data.
+Play *Saturn Bomberman* natively on Windows and Linux. SBPC turns the game on **your own disc** into a native PC program: no emulator, no BIOS file. It comes with no game data.
 
 > SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. *Saturn Bomberman* is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega.
 
-## Status
+## Features
 
-Playable, still in progress. The USA, European and Japanese releases (plus the Japanese demo) run their menus, Normal Game, Battle Game and Master Game with sound and music, the same way from cue/bin, ISO + WAV or CHD.
-
-- Up to 10 players on keyboard and gamepads (two emulated multitaps), with rebinding. Players 9 and 10 need the game's **Wide** stage
+- Normal Game, Battle Game and Master Game, with sound and music
+- Up to 10 players on keyboard and gamepads, with rebinding (players 9 and 10 need the game's **Wide** stage)
 - An in-game menu for video, audio and controls, including experimental 16:9 widescreen
+- **New: colour swaps.** On the Battle Game's character select, **L** and **R** change the colours of the character under the cursor (every character has two or three; White Bomber's last one is the Master Game's Bomberman)
+- **New: Ziria and Pretty Bomber.** For the first time, you can play the two characters cut before the game's release (see [below](#ziria-and-pretty-bomber))
+- **New: Mecha.** A new robot Bomberman of SBPC's own fills the last slot of the character select. Switch on **Extra characters** in the in-game menu (**F1 → Game**): it also unlocks Manto and Yuna, with no code to enter and nothing else to import
 
-How it works, known gaps and next steps are in [program/docs/DESIGN.md](program/docs/DESIGN.md).
+SBPC is still in progress, but every supported version plays from start to finish.
+
+## Supported versions
+
+| Version | Product | Status |
+|---|---|---|
+| USA (1997) | MK-81070 V1.003 | Fully playable |
+| Europe (1997) | MK-81070 V1.000 | Fully playable (runs at 60 Hz by default; the original 50 Hz is an option) |
+| Japan (1996) | T-14302G V1.000 | Fully playable |
+| Japan demo (1996) | T-14302G V1.000 | Fully playable (the demo's own time limit applies) |
+| *Flash SegaSaturn - Ochikazuki-hen* (Japan, 1996) | 610616699 V1.001 | Not a game to play: the source of [Ziria and Pretty Bomber](#ziria-and-pretty-bomber) |
+
+Dumps can be **cue/bin**, **ISO + WAV** or **CHD**. Other versions and other games are refused with a message saying why.
+
+## Ziria and Pretty Bomber
+
+*Saturn Bomberman* was meant to have two more Battle Game characters, **Ziria** and **Pretty Bomber**. They were cut before release, and no edition of the game has them. Their graphics survive on a 1996 magazine demo disc, *Flash SegaSaturn - Ochikazuki-hen*, which carries an early build of the game.
+
+If you own that disc, SBPC adds them to every version you play, as real characters with their own colours and name plates (in English on the USA and European versions):
+
+1. Put your dump of the demo disc in the games folder, next to your *Saturn Bomberman* dump. The launcher lists it as **Supported**.
+2. Pick it and press **Import extra assets**. It takes a second or two, and the demo disc isn't needed afterwards.
+3. Start any version, switch on **Extra characters** in the in-game menu (**F1 → Game**) and open the Battle Game: Ziria and Pretty Bomber are on the character select with Manto, Yuna and **Mecha** (メカ), 15 characters in all.
+
+The same switch turns them all off again; your choice is saved with your settings.
 
 ## Download
 
-Releases are on the [Releases page](https://github.com/r44x/sbpc/releases): a zip for Windows (x64, nothing to install; a portable zip keeps everything next to `sbpc.exe`) and an AppImage for Linux (x86-64; make it executable and run it), plus the same Linux build as a tarball. They contain no game data. [RecompLauncher](https://recomplauncher.com/game/sbpc) installs, sets up and updates SBPC for you: pick your disc and press Play.
+Releases are on the [Releases page](https://github.com/r44x/sbpc/releases): a zip for Windows (x64, nothing to install; the portable zip keeps everything next to `sbpc.exe`) and an AppImage for Linux (x86-64; make it executable and run it). [RecompLauncher](https://recomplauncher.com/game/sbpc) installs, sets up and updates SBPC for you: pick your disc and press Play.
 
-## What you need
-
-- Your own copy of *Saturn Bomberman* (USA, Europe or Japan, including the Japanese demo), dumped as **cue/bin**, **ISO + WAV** or **CHD**.
-- Nothing else: no BIOS file, no emulator.
-
-## Build
-
-**Windows.** Install the tools once, from PowerShell:
-
-```powershell
-winget install --id Git.Git -e
-winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
-```
-
-Then run `program\scripts\bootstrap.bat` once (it fetches SDL3 and TinyCC) and double-click **`rebuild.bat`**: it finds Visual Studio, builds, runs the tests and starts SBPC. By hand, in **Developer PowerShell for VS 2022**:
-
-```powershell
-cd program
-cmake --preset windows-msvc
-cmake --build --preset windows-msvc
-```
-
-**Linux.** You need `git cmake ninja-build gcc` and SDL3's usual development packages (the list is in [.github/workflows/ci.yml](.github/workflows/ci.yml)).
-
-```sh
-./program/scripts/bootstrap.sh        # first time only
-cd program
-cmake --preset linux-release
-cmake --build --preset linux-release
-```
-
-The build puts `sbpc` (`sbpc.exe`) and its compiler, `sbpc-tcc`, in `builds/`. Run the tests with `ctest --preset <preset>` from `program/`; they need no game data.
+Ziria and Pretty Bomber come with SBPC 0.3.0.
 
 ## Play
 
-1. Put your dump in `games/` and start `builds/sbpc`. The launcher lists the discs in `games/` and its subfolders; **Change folder…** points it elsewhere.
-2. Pick your disc and press **Build & Play**. The first time, SBPC recompiles the game's code and stores its own copy of the disc (a few seconds, about 530 MB). After that the button reads **Play**, and the game is listed as *(installed)*: it plays without your original dump.
-3. Press **F1** (or **L3+R3** on a pad) at any time for the in-game menu: video, audio, controls, and return to the launcher.
+1. Start SBPC. The launcher lists the discs in its games folder and subfolders; **F2** picks another folder.
+2. Pick your disc and press **Build & Play**. The first time, SBPC prepares the game from your disc (a few seconds, and about 530 MB of space). After that the button reads **Play**, and your original dump isn't needed any more.
+3. Press **F1** (or **L3+R3** on a pad) at any time for the in-game menu: video, audio, controls, and quitting.
 
 | Saturn | Keyboard | Gamepad |
 |---|---|---|
@@ -68,53 +63,14 @@ The build puts `sbpc` (`sbpc.exe`) and its compiler, `sbpc-tcc`, in `builds/`. R
 
 The keyboard and the first gamepad are player 1; each extra gamepad is the next player. Rebind under **F1 → Input**.
 
-The recompiled games, settings and logs live in `recompiled/`. A copy of `sbpc` outside this folder layout uses `%APPDATA%\SBPC` on Windows or `~/.local/share/sbpc` on Linux instead, and `--portable` keeps them in `data/` next to the program, and `--data <folder>` (or RecompLauncher's `RECOMPLAUNCHER_DATA`) puts them in that folder.
+Your settings and prepared games are kept in `%APPDATA%\SBPC` on Windows and `~/.local/share/sbpc` on Linux (next to the program with the portable zip).
 
-## Command line
+## For developers
 
-```sh
-sbpc --cli scan <folder>          # identify every disc in a folder
-sbpc --cli identify <disc>        # details of one disc (.cue or .chd)
-sbpc --cli generate <disc>        # recompile without playing
-sbpc --cli prepare --game=<disc>  # the same, with progress lines (RecompLauncher's setup step)
-sbpc --cli extract <x.chd> <out.cue>  # convert a CHD to cue/bin
-sbpc --cli boot <disc> 600 --screenshot   # run headless for 600 frames
-sbpc --cli help                   # everything else
-```
-
-On Windows, use `sbpc-cli.exe` for these, so the terminal shows the output.
-
-## How it works
-
-SBPC finds the game's SH-2 code on your disc, turns it into C, and compiles that C on your PC with the bundled TinyCC. The rest of the Saturn (video, sound chip, CD drive and the BIOS functions the game calls) is reimplemented in C. Any code it doesn't recompile runs on a built-in interpreter instead. Details are in [program/docs/DESIGN.md](program/docs/DESIGN.md).
-
-## Folders
-
-```
-games/          your dumps (not committed)
-builds/         sbpc, sbpc-cli, sbpc-tcc (built here, shipped as releases, not committed)
-recompiled/     built games (saturn-bomberman-usa/, -europe/, -japan/, -japan-demo/), settings and logs (not committed)
-libs/           external code: SDL3 and TinyCC (git submodules)
-program/        SBPC itself: CMakeLists.txt, src/, tests/, scripts/, docs/
-rebuild.bat     Windows: build, test and start
-```
-
-Inside `program/src/`:
-
-```
-core            logging, paths, settings, files, processes
-disc            disc images (cue/bin, ISO+WAV, CHD), ISO 9660, version table
-analysis        finding the game's code
-codegen         turning SH-2 code into C
-sh2             SH-2 decoder, interpreter, shared instruction semantics
-runtime         running recompiled code, loading and building modules
-saturn          the machine: CPUs, VDP1/VDP2, sound, CD, SMPC, saves, BIOS
-m68k            the sound CPU
-launcher        launcher, game window, in-game menu, input
-```
+Building, the command line and the code layout are in [program/docs/DEVELOPMENT.md](program/docs/DEVELOPMENT.md). How SBPC works, what the discs showed, known gaps and next steps are in [program/docs/DESIGN.md](program/docs/DESIGN.md).
 
 ## Licence
 
-SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL). TinyCC is built as a separate program, `sbpc-tcc`, and never linked into SBPC. The launcher font is [Half Eighties](https://harvettfox96.neocities.org/) by Jayvee Enaguas (SIL Open Font License 1.1, see `libs/half-eighties/`).
+SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), and the launcher font is [Half Eighties](https://harvettfox96.neocities.org/) by Jayvee Enaguas (SIL Open Font License 1.1). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
 
 SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. *Saturn Bomberman* is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega.

@@ -18,6 +18,18 @@ HOW TO PLAY
    then the game starts. After that it starts at once.
 4. In the game, F1 opens the menu (video, audio, controls, quit).
 
+COLOUR SWAPS
+On the Battle Game's character select, L and R change the colours of the character under
+the cursor. White Bomber's last set is the Master Game's Bomberman.
+
+EXTRA CHARACTERS: ZIRIA AND PRETTY BOMBER
+Two Battle Game characters cut before the game's release survive on a 1996 magazine demo
+disc, "Flash SegaSaturn - Ochikazuki-hen" (Japan). If you own it, put its dump with your
+games, pick it in the launcher and press Enter (Import extra assets). Every version of
+Saturn Bomberman then has Ziria and Pretty Bomber on its Battle Game character select,
+with Mecha, a robot Bomberman made for SBPC, in the last slot; F1 > Game switches them
+off and on.
+
 Your recompiled games (about 600 MB each), settings and logs go to %APPDATA%\SBPC.
 Nothing is saved (the game has no save feature). To keep everything next to sbpc.exe
 instead, use the portable download (SBPC-@VERSION@-windows-x64-portable.zip).

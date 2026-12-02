@@ -74,7 +74,10 @@ def square(w, h, px):
 
 def scaled(n, px, size):
     """Nearest neighbour to size x size, centred when size isn't a whole multiple."""
-    k = max(1, size // n)
+    if n > size:   # art bigger than the icon (20 px art at 16 px): pick the nearest source pixel
+        return [px[((y * n + n // 2) // size) * n + (x * n + n // 2) // size]
+                for y in range(size) for x in range(size)]
+    k = size // n
     off = (size - n * k) // 2
     out = [(0, 0, 0, 0)] * (size * size)
     for y in range(n * k):

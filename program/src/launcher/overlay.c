@@ -23,6 +23,7 @@ void settings_defaults(play_settings *s)
     s->hz60 = true;    /* Europe at 60 Hz: smooth, and the speed the game was made for */
     s->master = s->music = s->sfx = 100;
     s->ports = PORTS_AUTO;
+    s->extras = false;   /* the game as it shipped until the player switches the extra characters on */
 }
 
 static int get_int(const config *c, const char *key, int fallback, int lo, int hi)
@@ -46,6 +47,7 @@ void settings_load(play_settings *s, const config *c)
     s->music = get_int(c, "audio_music", 100, 0, 100);
     s->sfx = get_int(c, "audio_sfx", 100, 0, 100);
     s->ports = get_int(c, "input_ports", PORTS_AUTO, 0, PORTS_COUNT - 1);
+    s->extras = get_int(c, "game_extras", 0, 0, 1) != 0;
 }
 
 void settings_store(const play_settings *s, config *c)
@@ -61,6 +63,7 @@ void settings_store(const play_settings *s, config *c)
     PUT("audio_music", s->music);
     PUT("audio_sfx", s->sfx);
     PUT("input_ports", s->ports);
+    PUT("game_extras", s->extras);
 #undef PUT
 }
 
@@ -89,6 +92,34 @@ void overlay_rebind_next(overlay *o)
     }
 }
 
+/* The main page's pages, in order (after Resume, before Quit game). Game only holds the extra characters'
+ * switch, so it's there only when they're imported. */
+static int main_pages(const overlay *o, ov_page *pages)
+{
+    int n = 0;
+    pages[n++] = OV_PAGE_VIDEO;
+    pages[n++] = OV_PAGE_AUDIO;
+    pages[n++] = OV_PAGE_INPUT;
+    if (o->extras_available) pages[n++] = OV_PAGE_GAME;
+    pages[n++] = OV_PAGE_INFO;
+    return n;
+}
+
+static const char *page_name(ov_page p)
+{
+    return p == OV_PAGE_VIDEO ? "Video" : p == OV_PAGE_AUDIO ? "Audio" : p == OV_PAGE_INPUT ? "Input" :
+           p == OV_PAGE_GAME ? "Game" : "Info";
+}
+
+int overlay_main_line(const overlay *o, ov_page page)
+{
+    ov_page pages[8];
+    int n = main_pages(o, pages);
+    for (int i = 0; i < n; i++)
+        if (pages[i] == page) return i + 1;
+    return -1;
+}
+
 int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const char **title, int *first_sel)
 {
     int n = 0;
@@ -97,10 +128,11 @@ int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const cha
     case OV_PAGE_MAIN:
         *title = "Paused";
         snprintf(items[n++], OV_TEXT, "Resume");
-        snprintf(items[n++], OV_TEXT, "Video");
-        snprintf(items[n++], OV_TEXT, "Audio");
-        snprintf(items[n++], OV_TEXT, "Input");
-        snprintf(items[n++], OV_TEXT, "Info");
+        {
+            ov_page pages[8];
+            int np = main_pages(o, pages);
+            for (int i = 0; i < np; i++) snprintf(items[n++], OV_TEXT, "%s", page_name(pages[i]));
+        }
         snprintf(items[n++], OV_TEXT, "Quit game");
         break;
     case OV_PAGE_VIDEO:
@@ -148,6 +180,11 @@ int overlay_items(const overlay *o, char items[OV_MAX_ITEMS][OV_TEXT], const cha
         snprintf(items[n++], OV_TEXT, "Reset bindings");
         snprintf(items[n++], OV_TEXT, "Back");
         break;
+    case OV_PAGE_GAME:
+        *title = "Game";
+        snprintf(items[n++], OV_TEXT, "%-17s< %s >", "Extra characters", o->set.extras ? "On" : "Off");
+        snprintf(items[n++], OV_TEXT, "Back");
+        break;
     case OV_PAGE_INFO:
         *title = "Info";
         for (int i = 0; i < o->ninfo && n < OV_MAX_ITEMS - 1; i++)
@@ -177,6 +214,9 @@ static void adjust(overlay *o, int dir)
             break;
         default: return;
         }
+    } else if (o->page == OV_PAGE_GAME) {
+        if (o->sel != 0) return;
+        s->extras = !s->extras;
     } else if (o->page == OV_PAGE_AUDIO) {
         int *v = o->sel == 0 ? &s->master : o->sel == 1 ? &s->music : o->sel == 2 ? &s->sfx : NULL;
         if (!v) return;
@@ -205,7 +245,8 @@ static void back(overlay *o)
     if (o->page == OV_PAGE_MAIN) {
         o->open = false;
     } else {
-        o->sel = (int)o->page;       /* its line in the main page: Video 1, Audio 2, Input 3, Info 4 */
+        int line = overlay_main_line(o, o->page);
+        o->sel = line > 0 ? line : 0;   /* back on its line in the main page */
         o->page = OV_PAGE_MAIN;
     }
 }
@@ -228,13 +269,15 @@ void overlay_key(overlay *o, ov_key k)
     case OV_OK:
         if (o->sel == n - 1 && o->page != OV_PAGE_MAIN) { back(o); break; }
         if (o->page == OV_PAGE_MAIN) {
-            switch (o->sel) {
-            case 0: o->open = false; break;
-            case 1: o->page = OV_PAGE_VIDEO; o->sel = 0; break;
-            case 2: o->page = OV_PAGE_AUDIO; o->sel = 0; break;
-            case 3: o->page = OV_PAGE_INPUT; o->sel = o->nplayers; break;   /* on Ports */
-            case 4: o->page = OV_PAGE_INFO; o->sel = o->ninfo < OV_MAX_ITEMS - 1 ? o->ninfo : OV_MAX_ITEMS - 1; break;  /* on Back */
-            default: o->quit = true; o->open = false; break;
+            ov_page pages[8];
+            int np = main_pages(o, pages);
+            if (o->sel == 0) { o->open = false; break; }
+            if (o->sel > np) { o->quit = true; o->open = false; break; }
+            o->page = pages[o->sel - 1];
+            switch (o->page) {
+            case OV_PAGE_INPUT: o->sel = o->nplayers; break;   /* on Ports */
+            case OV_PAGE_INFO: o->sel = o->ninfo < OV_MAX_ITEMS - 1 ? o->ninfo : OV_MAX_ITEMS - 1; break;  /* on Back */
+            default: o->sel = 0; break;
             }
         } else if (o->page == OV_PAGE_INPUT && !o->rebind && o->sel > o->nplayers) {
             int act = o->sel - o->nplayers;   /* 1 rebind keyboard, 2 rebind gamepads, 3 reset */

@@ -228,6 +228,10 @@ typedef struct saturn {
     int npc_samples;
     uint32_t recent_pc[2][32];
     int recent_pos[2];
+
+    /* extra Battle characters (saturn_extras.c): their state and the RAM-cartridge space they use */
+    struct extras_state *extras;
+    uint8_t *cart_ram;        /* 1 MB at 0x02400000, or NULL (no cartridge) */
 } saturn;
 
 saturn *saturn_create(void);

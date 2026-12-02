@@ -51,6 +51,14 @@ bool launcher_art_tried(const disc_identity *id);
    layout, SBPC/recompiled/...). Renames a folder left by an older SBPC under the short version id. */
 bool launcher_game_dir(const game_version *v, char *out);
 
+/* Extra characters (Ziria, Pretty Bomber): import their files from the extras disc (ID_EXTRAS) into
+ * <data>/generated/<folder>; every game then gets them unless switched off in the game window. */
+bool launcher_import_extras(const char *cue, char *msg, size_t cap);
+bool launcher_extras_dir(char *out);
+bool launcher_extras_imported(void);
+/* Gives the machine the Battle Game additions: the colour swaps, and the extra characters when imported. */
+bool launcher_attach_extras(struct saturn *m);
+
 /* Shared: path of sbpc.ini in the data folder. */
 const char *launcher_config_path(void);
 

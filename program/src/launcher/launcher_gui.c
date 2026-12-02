@@ -413,6 +413,16 @@ static void play_selected(gui *g)
     if (g->scr != SCREEN_LIST || g->games.count == 0)
         return;
     e = &g->games.items[g->sel];
+    if (e->id.status == ID_EXTRAS) {   /* not a game: its extra characters go into every built game */
+        char msg[256];
+        if (g->job) {
+            snprintf(g->status, sizeof g->status, "Wait for the folder scan to finish, then import.");
+            return;
+        }
+        launcher_import_extras(e->cue_path, msg, sizeof msg);
+        snprintf(g->status, sizeof g->status, "%s", msg);
+        return;
+    }
     if (e->id.status != ID_SUPPORTED) {
         snprintf(g->status, sizeof g->status, "That disc can't be used: %s", e->id.reason);
         return;
@@ -564,7 +574,7 @@ static void draw_details(gui *g, const scan_entry *e, int index)
     draw_art(g, e, index);
     bool chd = n > 4 && SDL_strcasecmp(e->cue_path + n - 4, ".chd") == 0;   /* everything else is a cue sheet */
 
-    text_clip(g, GREEN, DETAIL_X, y, id->version ? id->version->name : entry_name(e), 47);
+    text_clip(g, GREEN, DETAIL_X, y, id->version ? id->version->name : id->extras ? id->extras->name : entry_name(e), 47);
     snprintf(tracks, sizeof tracks, "%d", id->track_count);
     values[0] = chd ? "CHD" : "Disc";
     values[1] = id->region; values[2] = id->header.product; values[3] = id->header.version; values[4] = tracks;
@@ -577,7 +587,11 @@ static void draw_details(gui *g, const scan_entry *e, int index)
         y += 16;
     }
     y += 11;
-    if (id->status == ID_SUPPORTED) {
+    if (id->status == ID_EXTRAS) {   /* its pre-release Saturn Bomberman: Ziria and Pretty Bomber */
+        label_box(g, DETAIL_X - 4, y, launcher_extras_imported() ? "Extra characters imported" : "Supported");
+        text(g, GREY, DETAIL_X, y + 24, "Ziria and Pretty Bomber for every");
+        text(g, GREY, DETAIL_X, y + 40, "version's Battle Game");
+    } else if (id->status == ID_SUPPORTED) {
         label_box(g, DETAIL_X - 4, y, entry_ready(g, index) ? "Recompiled / ready to play" : "Supported");
     } else {   /* the "Supported" badge on red, without the reason (the user asked for the badge alone) */
         static const rgb red = {0xF8, 0x39, 0x39};
@@ -619,7 +633,7 @@ static void draw_list(gui *g)
         float y = (float)(LIST_Y + row * ROW_H);
         SDL_FRect r = {LIST_X, y, LIST_W, ROW_H};
         bool sel = i == g->sel, ready = entry_ready(g, i);
-        rgb c = sel ? BLACK : e->id.status != ID_SUPPORTED ? GREY : WHITE;
+        rgb c = sel ? BLACK : e->id.status != ID_SUPPORTED && e->id.status != ID_EXTRAS ? GREY : WHITE;
         if (sel)
             fill(g, GREEN, r.x, r.y, r.w, r.h);
         else if (inside(&r, g->mx, g->my))
@@ -635,6 +649,9 @@ static void draw_list(gui *g)
     if (cur && cur->id.status == ID_SUPPORTED)
         x = footer_button(g, BTN_PLAY, x, prompt(g, SDL_GAMEPAD_BUTTON_SOUTH, "Enter"),
                           entry_ready(g, g->sel) ? "Play" : "Recompile & play");
+    else if (cur && cur->id.status == ID_EXTRAS)
+        x = footer_button(g, BTN_PLAY, x, prompt(g, SDL_GAMEPAD_BUTTON_SOUTH, "Enter"),
+                          launcher_extras_imported() ? "Import again" : "Import extra assets");
     x = footer_button(g, BTN_RESCAN, x, prompt(g, SDL_GAMEPAD_BUTTON_NORTH, "F5"), "Scan folder");
     if (SDL_GetAtomicInt(&g_dialog) != 1)
         x = footer_button(g, BTN_CHOOSE, x, prompt(g, SDL_GAMEPAD_BUTTON_WEST, "F2"), "Change folder");

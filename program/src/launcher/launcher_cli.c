@@ -14,6 +14,7 @@
 #include "saturn/saturn.h"
 #include "saturn/saturn_rec.h"
 #include "disc/iso9660.h"
+#include "saturn/saturn_extras.h"
 #include "core/config.h"
 #include "core/log.h"
 #include "core/paths.h"
@@ -36,6 +37,8 @@ static void print_identity(const char *cue, const disc_identity *id)
     printf("  status : %s\n", id_status_name(id->status));
     if (id->version)
         printf("  game   : %s [%s]\n", id->version->name, id->version->id);
+    if (id->extras)
+        printf("  extras : %s\n", id->extras->name);
     if (id->have_header) {
         printf("  title  : %s\n", id->header.title);
         printf("  product: %s  version: %s  date: %s\n", id->header.product, id->header.version, id->header.date);
@@ -200,6 +203,110 @@ static bool open_fs(const char *cue, disc *d, iso_fs *fs)
         return false;
     }
     return true;
+}
+
+/* ---- extra characters: importing them from the extras disc -------------------------------------------- */
+
+bool launcher_extras_dir(char *out)
+{
+    return EXTRAS_DISC_COUNT > 0 && fs_join(out, paths_built_dir(), EXTRAS_DISCS[0].folder);
+}
+
+bool launcher_attach_extras(saturn *m)
+{
+    char dir[SBPC_PATH_MAX], err[256];
+    bool chars = launcher_extras_imported() && launcher_extras_dir(dir);
+    if (chars && !extras_load(m, dir, err, sizeof err)) {
+        LOGI(SUB_LAUNCHER, "extra characters not used: %s", err);
+        chars = false;
+    }
+    if (!chars && !extras_load(m, NULL, err, sizeof err)) {   /* the colour swaps alone */
+        LOGI(SUB_LAUNCHER, "colour swaps not used: %s", err);
+        return false;
+    }
+    m->dispatch.override = extras_override;
+    return true;
+}
+
+bool launcher_extras_imported(void)
+{
+    char dir[SBPC_PATH_MAX], p[SBPC_PATH_MAX];
+    return launcher_extras_dir(dir) && fs_join(p, dir, "base2.bin") && fs_is_file(p) &&
+           fs_join(p, dir, "battle1.bin") && fs_is_file(p);
+}
+
+static bool read_iso_file(iso_fs *fs, const char *path, uint8_t **buf, uint32_t *size)
+{
+    const iso_file *f = iso_find(fs, path);
+    if (!f || f->size == 0 || f->size > 32u * 1024 * 1024 || !(*buf = malloc(f->size)))
+        return false;
+    *size = f->size;
+    if (iso_read(fs, f, 0, *buf, f->size))
+        return true;
+    free(*buf);
+    *buf = NULL;
+    return false;
+}
+
+/* Copies the pre-release build's battle graphics files (base2, battle1) from the extras disc into
+ * <data>/generated/<folder>: every built game then gets Ziria and Pretty Bomber (saturn_extras.c). */
+bool launcher_import_extras(const char *cue, char *msg, size_t cap)
+{
+    static const char *const WANT[] = {"base2", "battle1"};
+    disc_identity id;
+    disc d;
+    iso_fs fs;
+    uint8_t *kernel = NULL, *program = NULL;
+    uint32_t ksize = 0, psize = 0;
+    char dir[SBPC_PATH_MAX];
+    int written = 0;
+    const extras_disc *x;
+
+    identify_disc(cue, &id, NULL, NULL);
+    if (id.status != ID_EXTRAS) {
+        snprintf(msg, cap, "%s", id.reason[0] ? id.reason : "not a disc with extra characters");
+        return false;
+    }
+    x = id.extras;
+    if (!open_fs(cue, &d, &fs)) {
+        snprintf(msg, cap, "can't read the disc");
+        return false;
+    }
+    if (!read_iso_file(&fs, x->kernel, &kernel, &ksize) || !read_iso_file(&fs, x->program, &program, &psize) ||
+        x->file_table + (uint32_t)x->file_count * 8 > ksize || !launcher_extras_dir(dir) || !fs_mkdirs(dir)) {
+        snprintf(msg, cap, "can't read %s / %s", x->kernel, x->program);
+        goto out;
+    }
+    for (int i = 0; i < x->file_count; i++) {
+        const uint8_t *t = kernel + x->file_table;
+        uint32_t start = (uint32_t)(t[i * 2] << 8 | t[i * 2 + 1]) * 2048u;
+        uint32_t len = (uint32_t)(t[x->file_count * 2 + i * 2] << 8 | t[x->file_count * 2 + i * 2 + 1]) * 2048u;
+        if (start + len > psize || len < 0x40) continue;
+        for (size_t w = 0; w < sizeof WANT / sizeof WANT[0]; w++) {
+            char name[32], path[SBPC_PATH_MAX];
+            FILE *f;
+            size_t n = strlen(WANT[w]);
+            if (memcmp(program + start + 0x2C, WANT[w], n) != 0 || (n < 8 && program[start + 0x2C + n] != 0xFF))
+                continue;
+            snprintf(name, sizeof name, "%s.bin", WANT[w]);
+            if (!fs_join(path, dir, name) || !(f = fs_open(path, "wb")))
+                continue;
+            if (fwrite(program + start, 1, len, f) == len) written++;
+            fclose(f);
+        }
+    }
+    if (written == 2) {
+        snprintf(msg, cap, "Imported Ziria and Pretty Bomber");
+        LOGI(SUB_LAUNCHER, "extra characters imported from %s into %s", cue, dir);
+    } else {
+        snprintf(msg, cap, "the disc's files didn't look as expected");
+    }
+out:
+    free(kernel);
+    free(program);
+    iso_close(&fs);
+    disc_close(&d);
+    return written == 2;
 }
 
 static int cmd_files(const char *cue)
@@ -928,6 +1035,18 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
     }
     if (getenv("SBPC_WIDE"))   /* developer: widescreen, extra pixels per side (53 = 16:9) */
         m->wide_extra = atoi(getenv("SBPC_WIDE"));
+    if (getenv("SBPC_EXTRAS")) {   /* developer: SBPC_EXTRAS=folder with the imported extra-character assets */
+        if (extras_load(m, getenv("SBPC_EXTRAS"), err, sizeof err))
+            m->dispatch.override = extras_override;
+        else
+            fprintf(stderr, "%s\n", err);
+    } else if (!getenv("SBPC_NO_EXTRAS")) {
+        launcher_attach_extras(m);   /* imported into this data folder, and the colour swaps */
+    } else if (extras_load(m, NULL, err, sizeof err)) {
+        m->dispatch.override = extras_override;   /* SBPC_NO_EXTRAS: the colour swaps only */
+    }
+    if (getenv("SBPC_EXTRAS_ON"))   /* developer: the extra characters on (1) or off (0), as the overlay's switch */
+        extras_set_enabled(m, atoi(getenv("SBPC_EXTRAS_ON")) != 0);
     if (getenv("SBPC_BACKUP")) {   /* developer: SBPC_BACKUP=file keeps backup RAM in that file (default: memory only) */
         if (!saturn_backup_attach(m, getenv("SBPC_BACKUP"), err, sizeof err))
             fprintf(stderr, "%s\n", err);
@@ -1054,6 +1173,20 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
             }
         }
         saturn_run_frame(m);
+        if (getenv("SBPC_DUMP_AT") && (unsigned long)m->frame == strtoul(getenv("SBPC_DUMP_AT"), NULL, 10)) {
+            /* developer: SBPC_DUMP_AT=frame writes low and high work RAM (2 MB) to wram_<frame>.bin in the logs */
+            char dp[SBPC_PATH_MAX], dn[64];
+            FILE *df;
+            snprintf(dn, sizeof dn, "wram_%u.bin", (unsigned)m->frame);
+            if (fs_join(dp, paths_log_dir(), dn) && (df = fs_open(dp, "wb"))) {
+                fwrite(m->wram_l, 1, 0x100000, df);
+                fwrite(m->wram_h, 1, 0x100000, df);
+                fwrite(m->vdp1_vram, 1, 0x80000, df);   /* then VDP1 VRAM (512 KB) */
+                fwrite(m->vdp2_cram, 1, 0x1000, df);    /* then VDP2 CRAM (4 KB) */
+                if (m->cart_ram) fwrite(m->cart_ram, 1, 0x100000, df);
+                fclose(df);
+            }
+        }
         if (wav) {   /* developer: SBPC_WAV=file.raw captures the sound output (s16le stereo 44.1 kHz) */
             scsp_state *sp = &m->scsp;
             while (sp->out_r != sp->out_w) {
@@ -1298,6 +1431,7 @@ static void usage(void)
            "  disasm <image> <hexaddr> <count> [frames]  disassemble work RAM after booting (developer)\n"
            "  chdverify <file.chd>      decode every hunk of a CHD and check its CRC\n"
            "  extract <file.chd> <out.cue>  write a CHD as a cue/bin set\n"
+           "  import-extras <image>         import Ziria and Pretty Bomber (Flash SegaSaturn - Ochikazuki-hen)\n"
            "  tracksha <image> <track> [out.raw]  SHA-1 (and dump) of an audio track's PCM\n"
            "  set-games-folder <folder> remember the games folder\n"
            "  info                      print data/log folders\n");
@@ -1337,6 +1471,12 @@ int launcher_cli(int argc, char **argv)
          strcmp(argv[0], "analyze") == 0 || strcmp(argv[0], "generate") == 0) && argc < 2) {
         usage();
         return 2;
+    }
+    if (strcmp(argv[0], "import-extras") == 0 && argc >= 2) {   /* Ziria and Pretty Bomber from the extras disc */
+        char msg[256];
+        bool ok = launcher_import_extras(argv[1], msg, sizeof msg);
+        printf("%s\n", msg);
+        return ok ? 0 : 1;
     }
     if (strcmp(argv[0], "extract") == 0 && argc >= 3)
         return cmd_extract(argv[1], argv[2]);

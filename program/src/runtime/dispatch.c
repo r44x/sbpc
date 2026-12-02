@@ -91,6 +91,8 @@ static void advance(sh2_state *s)
     uint32_t before = s->pc;
     if (d && d->probe)
         d->probe(s);
+    if (d && d->override && d->override(s))
+        return;
     if (d && d->hle && ((s->pc & 0x1FFFFFFFu) < 0x00100000u || s->pc == 0x06002100u) && d->hle(s))
         return;
     if (d && d->count) {

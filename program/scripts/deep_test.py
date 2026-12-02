@@ -71,8 +71,20 @@ def route(family, mode):
     return p
 
 
+def extras_picks(family):
+    """Left presses on the character select: from White Bomber the cursor wraps to the end of the order (14 Mecha,
+    13 Pretty Bomber, 12 Ziria; without the import 14 Mecha, 11 Yuna, 10 Manto), so the battle has them."""
+    if family == 'west':
+        return presses([2650, 2670, 2700], LEFT, 5)
+    return presses([3050, 3070], LEFT, 8)
+
+
 def input_string(events):
     return ','.join('%d-%d:%04X' % (a, b, m) for a, b, m in sorted(events))
+
+
+# The Saturn clock every run starts from: 2026-11-27 12:00 UTC.
+RTC = '1795780800'
 
 
 # ---- scenarios -------------------------------------------------------------------------------------------
@@ -95,6 +107,14 @@ def scenarios():
                         {'SBPC_60HZ': '1'}, ['eur']),
         'normal-60hz': (9000, 300, 1200, lambda fam: route(fam, 'normal') + play_pattern(4000, 9000),
                         {'SBPC_60HZ': '1'}, ['eur']),
+        # the extra characters (imported from Flash SegaSaturn - Ochikazuki-hen when it's in the games folder):
+        # player 1 moves left to Ziria, the next player to Pretty Bomber; only this scenario has them
+        'battle-extras': (5400, 300, 2400, lambda fam: route(fam, 'battle') + extras_picks(fam) + play_pattern(4200, 5400),
+                          {'EXTRAS': '1'}, ['usa', 'eur', 'jpn', 'jdemo']),
+        # the extra characters switched on without the import: Manto, Yuna and Mecha join the 10 (13 pedestals);
+        # the same Left presses pick Mecha, Yuna and Manto
+        'battle-mecha': (5400, 300, 2400, lambda fam: route(fam, 'battle') + extras_picks(fam) + play_pattern(4200, 5400),
+                         {'SBPC_EXTRAS_ON': '1'}, ['usa', 'eur', 'jpn', 'jdemo']),
     }
     return s
 
@@ -192,6 +212,17 @@ def run(cmd, env=None, timeout=1800):
     return p.returncode, p.stdout.decode('utf-8', 'replace')
 
 
+def find_extras_disc(cli, games):
+    for dirpath, _, names in os.walk(games):
+        for n in sorted(names):
+            if n.lower().endswith(('.chd', '.cue')) and 'flash' in n.lower():
+                path = os.path.join(dirpath, n)
+                rc, out = run([cli, '--portable', '--cli', 'identify', path], timeout=300)
+                if 'status : extras' in out:
+                    return path
+    return None
+
+
 def find_discs(cli, games):
     found = {}
     for dirpath, _, names in os.walk(games):
@@ -244,8 +275,13 @@ def run_version(ver, disc, args, out):
     if rc != 0:
         res['build_failed'] = txt[-2000:]
         return res
+    if getattr(args, 'extras_disc', None):
+        rc, txt = run([cli, '--data', data, '--cli', 'import-extras', args.extras_disc], timeout=600)
+        res['build'] += '; extras: ' + (txt.strip().splitlines()[-1] if txt.strip() else 'rc %d' % rc)
     for name, (frames, every, first, build, env, only) in scenarios().items():
         if only and ver not in only:
+            continue
+        if 'EXTRAS' in env and not getattr(args, 'extras_disc', None):
             continue
         if args.scenarios and name not in args.scenarios:
             continue
@@ -257,6 +293,9 @@ def run_version(ver, disc, args, out):
             if f.startswith('frame_') and f.endswith('.png'):
                 os.remove(os.path.join(logs, f))
         e = dict(env)
+        if e.pop('EXTRAS', None) is None:
+            e['SBPC_NO_EXTRAS'] = '1'   # imported extras stay out of every other scenario
+        e['SBPC_RTC'] = RTC   # the game reads the clock (Normal Game's starting hearts depend on it)
         e['SBPC_INPUT'] = input_string(build(FAMILY[ver]))
         e['SBPC_SHOT_FROM'] = str(first)
         e['SBPC_WAV'] = os.path.join(run_dir, 'sound.raw')
@@ -413,6 +452,7 @@ def main():
         return 2
 
     discs = find_discs(cli, args.games)
+    args.extras_disc = find_extras_disc(cli, args.games)
     if args.only:
         discs = {v: p for v, p in discs.items() if v in args.only.split(',')}
     if not discs:

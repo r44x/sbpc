@@ -34,6 +34,20 @@ typedef struct {
 } game_version;
 
 extern const game_version GAME_VERSIONS[];
+
+/* A disc SBPC takes extra content from, not a game it runs: the pre-release build of Saturn Bomberman on
+ * Flash SegaSaturn - Ochikazuki-hen (Ziria and Pretty Bomber). */
+typedef struct {
+    const char *name;       /* display name */
+    const char *product, *version, *data_sha1;
+    const char *folder;     /* its imported assets, in the data folder's generated/ */
+    const char *kernel, *program;   /* the build's files on the disc */
+    uint32_t file_table;    /* in the kernel: u16 start sectors, u16 sizes (sectors), u32 load addresses */
+    int file_count;
+} extras_disc;
+
+extern const extras_disc EXTRAS_DISCS[];
+extern const int EXTRAS_DISC_COUNT;
 extern const int GAME_VERSION_COUNT;
 /* Used for discs that aren't (yet) in the table: just the 1st read file. */
 extern const game_module DEFAULT_MODULES[];

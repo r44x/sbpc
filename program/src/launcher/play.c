@@ -13,6 +13,7 @@
 #include "launcher/input.h"
 #include "launcher/scan.h"
 #include "launcher/ui_font.h"
+#include "saturn/saturn_extras.h"
 #include "saturn/saturn.h"
 #include "core/png.h"
 #include "core/fs.h"
@@ -91,6 +92,7 @@ static void apply_settings(const play_settings *s, SDL_Window *win, SDL_Renderer
      * counts a second every 60 frames), so this is also the game's intended speed. */
     if (m->force_60hz != s->hz60) saturn_set_60hz(m, s->hz60);
     m->scsp.gain_sfx = s->sfx * 256 / 100;
+    extras_set_enabled(m, s->extras);
 }
 
 static bool find_cue(const char *what, char *out, size_t cap)
@@ -182,6 +184,7 @@ int play_run(const char *what)
     }
     if (!launcher_load_modules(m, &id))
         LOGW(SUB_CORE, "no recompiled code loaded: the game runs on the interpreter");
+    launcher_attach_extras(m);   /* colour swaps; the extra characters (the Game page switch), Ziria and Pretty Bomber when imported */
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         goto done;
@@ -220,6 +223,7 @@ int play_run(const char *what)
         }
         overlay_init(&ov, &s);
         ov.game_hz = id.version->pal ? 50 : 60;
+        ov.extras_available = m->extras != NULL;   /* this version has them: Mecha needs no import */
         if (s.widescreen && !s.fullscreen)
             SDL_SetWindowSize(win, 1280, 720);   /* a 16:9 window for a 16:9 picture */
         apply_settings(&ov.set, win, ren, audio, m);
@@ -482,7 +486,7 @@ int play_run(const char *what)
             if (ov.open)
                 draw_overlay(ren, font, &ov, pad_used);
             {   /* developer: SBPC_PLAY_SHOT=<frame> opens the overlay there (page from SBPC_PLAY_SHOT_PAGE:
-                 * video, audio, input, info; none = no overlay), saves the window to <logs>/play_shot.png and quits */
+                 * video, audio, input, game, info; none = no overlay), saves the window to <logs>/play_shot.png and quits */
                 static long shot_at = -2;
                 if (shot_at == -2) shot_at = getenv("SBPC_PLAY_SHOT") ? atol(getenv("SBPC_PLAY_SHOT")) : -1;
                 const char *pg = getenv("SBPC_PLAY_SHOT_PAGE");
@@ -490,8 +494,11 @@ int play_run(const char *what)
                 if (shot_at >= 0 && (long)m->frame >= shot_at && !ov.open && !bare) {
                     overlay_toggle(&ov);
                     if (pg) {
-                        ov.sel = strcmp(pg, "video") == 0 ? 1 : strcmp(pg, "audio") == 0 ? 2 : strcmp(pg, "input") == 0 ? 3 : 4;
-                        overlay_key(&ov, OV_OK);
+                        ov_page want = strcmp(pg, "video") == 0 ? OV_PAGE_VIDEO : strcmp(pg, "audio") == 0 ? OV_PAGE_AUDIO :
+                                       strcmp(pg, "input") == 0 ? OV_PAGE_INPUT : strcmp(pg, "game") == 0 ? OV_PAGE_GAME : OV_PAGE_INFO;
+                        ov.sel = overlay_main_line(&ov, want);
+                        if (ov.sel > 0) overlay_key(&ov, OV_OK);
+                        else ov.sel = 0;              /* not shown (Game without the extras): the main page */
                     }
                 } else if (shot_at >= 0 && (ov.open || (bare && (long)m->frame >= shot_at))) {
                     SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);
