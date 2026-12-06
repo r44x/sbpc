@@ -3,6 +3,7 @@
 #include "disc/inflate.h"
 #include "disc/lzma.h"
 #include "core/fs.h"
+#include "core/thread.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,8 @@ typedef struct {
 
 struct chd {
     FILE *f;
+    char *path;                    /* for twins: other handles on the file, one per thread */
+    bool shared_map;               /* a twin: the map belongs to the handle it was made from */
     int codec[4];
     uint64_t logical;
     uint32_t hunk_bytes, unit_bytes, hunks;
@@ -440,6 +443,9 @@ chd *chd_open(const char *path, char *err, size_t errlen)
     c->cached = ~0u;
     c->f = fs_open(path, "rb");
     if (!c->f) { fail(err, errlen, "can't open the CHD file"); free(c); return NULL; }
+    c->path = malloc(strlen(path) + 1);
+    if (!c->path) { fail(err, errlen, "out of memory"); goto bad; }
+    strcpy(c->path, path);
     if (fread(h, 1, sizeof h, c->f) != sizeof h || memcmp(h, "MComprHD", 8) != 0) {
         fail(err, errlen, "not a CHD file");
         goto bad;
@@ -478,7 +484,8 @@ void chd_close(chd *c)
 {
     if (!c) return;
     if (c->f) fclose(c->f);
-    free(c->map);
+    if (!c->shared_map) free(c->map);
+    free(c->path);
     free(c->hunk);
     free(c->cmp);
     free(c->work);
@@ -487,3 +494,92 @@ void chd_close(chd *c)
 
 int chd_track_count(const chd *c) { return c->ntracks; }
 const chd_track *chd_get_track(const chd *c, int i) { return i >= 0 && i < c->ntracks ? &c->tracks[i] : NULL; }
+
+/* ---- reading many frames on several threads ---- */
+
+/* Another handle on the same file: its own FILE and buffers, the map shared (read-only). */
+static chd *twin(const chd *c)
+{
+    chd *t = malloc(sizeof *t);
+    if (!t) return NULL;
+    *t = *c;
+    t->path = NULL;
+    t->shared_map = true;
+    t->cached = ~0u;
+    t->f = fs_open(c->path, "rb");
+    t->hunk = malloc(c->hunk_bytes);
+    t->cmp = malloc((size_t)c->hunk_bytes * 2);
+    t->work = malloc(c->hunk_bytes);
+    if (!t->f || !t->hunk || !t->cmp || !t->work) {
+        chd_close(t);
+        return NULL;
+    }
+    return t;
+}
+
+enum { MT_MAX = 16, MT_HUNKS = 24 };   /* threads, and hunks each one decodes per batch */
+
+typedef struct {
+    chd *c;
+    uint8_t *out;          /* MT_HUNKS hunks */
+    uint32_t hunk, count;  /* this batch's hunks */
+    bool ok;
+} mt_job;
+
+static void mt_decode(void *arg)
+{
+    mt_job *j = arg;
+    j->ok = true;
+    for (uint32_t i = 0; i < j->count && j->ok; i++)
+        j->ok = read_hunk(j->c, j->hunk + i, j->out + (size_t)i * j->c->hunk_bytes, false, 0);
+}
+
+bool chd_read_frames(chd *c, uint32_t first, uint32_t count, int threads,
+                     bool (*each)(const uint8_t *frames, uint32_t n, void *user), void *user)
+{
+    uint32_t per = c->hunk_bytes / CHD_FRAME, h0, h1, h;
+    mt_job job[MT_MAX];
+    sbpc_thread th[MT_MAX];
+    uint8_t *buf;
+    int n = 0;
+    bool ok = true;
+    if (count == 0) return true;
+    h0 = first / per;
+    h1 = (first + count - 1) / per;
+    if (threads > MT_MAX) threads = MT_MAX;
+    if (threads < 1) threads = 1;
+    if ((uint32_t)threads > (h1 - h0) / MT_HUNKS + 1) threads = (int)((h1 - h0) / MT_HUNKS + 1);
+    buf = malloc((size_t)threads * MT_HUNKS * c->hunk_bytes);
+    if (!buf) return false;
+    job[n++].c = c;   /* this handle decodes on the calling thread */
+    while (n < threads && (job[n].c = twin(c)) != NULL) n++;
+    for (int i = 0; i < n; i++) job[i].out = buf + (size_t)i * MT_HUNKS * c->hunk_bytes;
+
+    for (h = h0; h <= h1 && ok;) {
+        uint32_t batch_first = h;
+        int used = 0, started = 0;
+        for (int i = 0; i < n && h <= h1; i++, used++) {
+            job[i].hunk = h;
+            job[i].count = h1 - h + 1 < MT_HUNKS ? h1 - h + 1 : MT_HUNKS;
+            h += job[i].count;
+        }
+        /* the others in threads of their own, the first here; a thread that can't start runs here too */
+        for (int i = 1; i < used; i++) {
+            if (sbpc_thread_start(&th[i], mt_decode, &job[i], "chd")) started |= 1 << i;
+            else mt_decode(&job[i]);
+        }
+        mt_decode(&job[0]);
+        for (int i = 1; i < used; i++)
+            if (started & (1 << i)) sbpc_thread_join(th[i]);
+        for (int i = 0; i < used && ok; i++) ok = job[i].ok;
+        if (ok) {   /* the frames of this batch that were asked for, in order */
+            uint32_t f0 = batch_first * per, f1 = h * per;   /* [f0, f1) decoded */
+            uint32_t a = first > f0 ? first : f0, b = first + count < f1 ? first + count : f1;
+            if (b > a) ok = each(buf + (size_t)(a - f0) * CHD_FRAME, b - a, user);
+        }
+    }
+    for (int i = 1; i < n; i++) chd_close(job[i].c);
+    c->cached = ~0u;   /* `hunk` wasn't touched, but keep the cache honest */
+    free(buf);
+    return ok;
+}

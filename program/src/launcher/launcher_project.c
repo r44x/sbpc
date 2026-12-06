@@ -51,14 +51,31 @@ static const char *format_of(const scan_entry *s)
     return fs_has_ext(s->cue_path, ".chd") ? "CHD" : "BIN/CUE";
 }
 
-static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
+typedef struct {
+    void (*progress)(void *ctx, float done, const char *what);
+    void *ctx;
+} scan_ctx;
+
+/* scan_folder's file-by-file progress, in the launcher's words */
+static void scan_step(int index, int total, const char *name, void *user)
+{
+    scan_ctx *s = user;
+    char what[160];
+    if (!s->progress) return;
+    snprintf(what, sizeof what, "Checking %s (%d of %d)", name, index + 1, total);
+    s->progress(s->ctx, total > 0 ? (float)index / (float)total : 0, what);
+}
+
+static int scan(void *user, const char *games_dir, void (*progress)(void *ctx, float done, const char *what), void *ctx,
+                lv_entry *out, int cap)
 {
     scan_result r;
+    scan_ctx sc = {progress, ctx};
     int n = 0;
     (void)user;
     memset(&r, 0, sizeof r);
     memset(&found, 0, sizeof found);
-    if (fs_is_dir(games_dir) && !scan_folder(games_dir, &r, NULL, NULL)) LOGW(SUB_LAUNCHER, "can't read %s", games_dir);
+    if (fs_is_dir(games_dir) && !scan_folder(games_dir, &r, scan_step, &sc)) LOGW(SUB_LAUNCHER, "can't read %s", games_dir);
     scan_add_installed(&r);   /* a built game plays without its dump */
     for (int i = 0; i < r.count; i++)
         if (r.items[i].id.status == ID_EXTRAS && !found.extras[0]) snprintf(found.extras, sizeof found.extras, "%s", r.items[i].cue_path);

@@ -62,6 +62,13 @@ void sbpc_thread_join(sbpc_thread t)
 void sbpc_sleep_ns(uint64_t ns) { Sleep((DWORD)(ns / 1000000)); }
 void sbpc_yield(void) { SwitchToThread(); }
 
+int sbpc_cpu_count(void)
+{
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
+}
+
 uint64_t sbpc_now_ns(void)
 {
     static LARGE_INTEGER freq, start;
@@ -79,6 +86,7 @@ uint64_t sbpc_now_ns(void)
 #include <errno.h>
 #include <sched.h>
 #include <time.h>
+#include <unistd.h>
 
 void sbpc_mutex_init(sbpc_mutex *m) { pthread_mutex_init(m, NULL); }
 void sbpc_mutex_lock(sbpc_mutex *m) { pthread_mutex_lock(m); }
@@ -154,6 +162,16 @@ void sbpc_sleep_ns(uint64_t ns)
 
 void sbpc_yield(void) { sched_yield(); }
 
+int sbpc_cpu_count(void)
+{
+#ifdef _SC_NPROCESSORS_ONLN
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (int)n : 1;
+#else
+    return 1;
+#endif
+}
+
 uint64_t sbpc_now_ns(void)
 {
     static struct timespec start;
@@ -164,3 +182,79 @@ uint64_t sbpc_now_ns(void)
     return (uint64_t)(now.tv_sec - start.tv_sec) * 1000000000u + (uint64_t)now.tv_nsec - (uint64_t)start.tv_nsec;
 }
 #endif
+
+/* ---- sbpc_parallel: a pool of workers that wait for a run's tasks ---------------------------------------- */
+
+#define POOL_MAX 15
+static sbpc_mutex g_pool_turn = SBPC_MUTEX_INIT;   /* one run at a time */
+static sbpc_mutex g_pool_m = SBPC_MUTEX_INIT;      /* the run's state below */
+static sbpc_cond g_pool_go = SBPC_COND_INIT, g_pool_done = SBPC_COND_INIT;
+static int g_pool_workers = -1;                    /* -1: not started yet */
+static unsigned g_pool_gen;                        /* bumped by every run */
+static void (*g_pool_fn)(void *, int);
+static void *g_pool_ctx;
+static int g_pool_next, g_pool_tasks, g_pool_busy;
+
+/* With g_pool_m held: takes the run's tasks until none are left (unlocked while one runs). */
+static void pool_take(void)
+{
+    while (g_pool_next < g_pool_tasks) {
+        void (*fn)(void *, int) = g_pool_fn;
+        void *ctx = g_pool_ctx;
+        int t = g_pool_next++;
+        sbpc_mutex_unlock(&g_pool_m);
+        fn(ctx, t);
+        sbpc_mutex_lock(&g_pool_m);
+    }
+}
+
+static void pool_worker(void *arg)
+{
+    unsigned seen = 0;
+    (void)arg;
+    sbpc_mutex_lock(&g_pool_m);
+    for (;;) {
+        while (g_pool_gen == seen)
+            sbpc_cond_wait(&g_pool_go, &g_pool_m);
+        seen = g_pool_gen;
+        g_pool_busy++;
+        pool_take();
+        if (--g_pool_busy == 0)
+            sbpc_cond_broadcast(&g_pool_done);
+    }
+}
+
+void sbpc_parallel(int tasks, void (*fn)(void *ctx, int task), void *ctx)
+{
+    if (tasks <= 0)
+        return;
+    sbpc_mutex_lock(&g_pool_turn);
+    sbpc_mutex_lock(&g_pool_m);
+    if (g_pool_workers < 0) {   /* the caller works too: one worker fewer than processors */
+        int want = sbpc_cpu_count() - 1;
+        sbpc_thread t;
+        g_pool_workers = 0;
+        if (want > POOL_MAX) want = POOL_MAX;
+        while (g_pool_workers < want && sbpc_thread_start(&t, pool_worker, NULL, "pool"))
+            g_pool_workers++;
+    }
+    if (g_pool_workers == 0 || tasks == 1) {
+        sbpc_mutex_unlock(&g_pool_m);
+        for (int i = 0; i < tasks; i++) fn(ctx, i);
+        sbpc_mutex_unlock(&g_pool_turn);
+        return;
+    }
+    g_pool_fn = fn;
+    g_pool_ctx = ctx;
+    g_pool_tasks = tasks;
+    g_pool_next = 0;
+    g_pool_gen++;
+    sbpc_cond_broadcast(&g_pool_go);
+    g_pool_busy++;
+    pool_take();
+    g_pool_busy--;
+    while (g_pool_busy > 0)   /* workers still finishing their last task */
+        sbpc_cond_wait(&g_pool_done, &g_pool_m);
+    sbpc_mutex_unlock(&g_pool_m);
+    sbpc_mutex_unlock(&g_pool_turn);
+}

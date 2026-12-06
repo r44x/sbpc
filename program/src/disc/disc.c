@@ -1,5 +1,6 @@
 #include "disc/disc.h"
 #include "disc/chd.h"
+#include "core/thread.h"
 #include "core/sha1.h"
 
 #include <stdlib.h>
@@ -129,6 +130,22 @@ bool disc_read_audio(disc *d, int track, int64_t sector, uint8_t out[2352])
     return fs_seek(f, t->data_offset + (t->index1 + sector) * t->sector_size) && fread(out, 1, 2352, f) == 2352;
 }
 
+typedef struct {
+    sha1_ctx *ctx;
+    int off;                  /* the user data in a raw sector */
+    int64_t done, total;
+    disc_progress_cb progress;
+    void *user;
+} hash_job;
+
+static bool hash_frames(const uint8_t *frames, uint32_t n, void *user)
+{
+    hash_job *j = user;
+    for (uint32_t i = 0; i < n; i++) sha1_update(j->ctx, frames + (size_t)i * CHD_FRAME + j->off, 2048);
+    j->done += n;
+    return !j->progress || j->progress((float)j->done / (float)j->total, j->user);
+}
+
 bool disc_hash_track(disc *d, int track, char hex_out[41], disc_progress_cb progress, void *user)
 {
     enum { BATCH = 256 };
@@ -141,14 +158,12 @@ bool disc_hash_track(disc *d, int track, char hex_out[41], disc_progress_cb prog
     if (track < 0 || track >= d->cue.track_count || !track_is_data(&d->cue.tracks[track]))
         return false;
     t = &d->cue.tracks[track];
-    if (d->chd) {
-        uint8_t sec[2048];
+    if (d->chd) {   /* decoding is the slow part: on every core, the hash in order */
+        hash_job j = {&ctx, track_user_data_offset(t), 0, t->sectors, progress, user};
         sha1_init(&ctx);
-        for (int64_t s = 0; s < t->sectors; s++) {
-            if (!disc_read_user(d, track, s, sec)) return false;
-            sha1_update(&ctx, sec, 2048);
-            if (progress && (s & 1023) == 0 && !progress((float)s / (float)t->sectors, user)) return false;
-        }
+        if (!chd_read_frames(d->chd, (uint32_t)(t->data_offset + t->index1), (uint32_t)t->sectors, sbpc_cpu_count(),
+                             hash_frames, &j))
+            return false;
         sha1_final(&ctx, digest);
         sha1_hex(digest, hex_out);
         return true;

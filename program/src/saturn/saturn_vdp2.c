@@ -9,6 +9,8 @@
  * at once (448 lines; background layers are read line by line, sprites from the matching VDP1 field). */
 #include "saturn/saturn.h"
 
+#include "core/thread.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -52,6 +54,8 @@ typedef struct {
     int ccn, prio, bmw, bmh;
     uint32_t plane[4], bmbase;
     int pw, ph;               /* plane size in pages */
+    int pwsh, phsh, cwsh;     /* log2 of the plane's width and height in pixels, and of the cell size: the
+                                 per-pixel lookup shifts instead of dividing (it runs for every dot of a frame) */
     int scx, scy;
     int pal_off;              /* CRAM offset in colours */
     uint16_t supp;            /* PNC supplement bits 9:0 */
@@ -87,6 +91,9 @@ static void setup(const saturn *m, nbg *n, int i)
     n->pw = (sz & 1) ? 2 : 1;
     n->ph = (sz & 2) ? 2 : 1;
     if (sz == 3) { n->pw = 2; n->ph = 2; }
+    n->pwsh = n->pw == 2 ? 10 : 9;
+    n->phsh = n->ph == 2 ? 10 : 9;
+    n->cwsh = n->big_char ? 4 : 3;
     uint32_t off = (uint32_t)((mpofn >> (i * 4)) & 7) << 6;
     for (int p = 0; p < 4; p++) {
         uint16_t reg = rg(m, 0x40 + i * 4 + (p >> 1) * 2);   /* MPABNi, MPCDNi: 4 bytes per layer */
@@ -112,14 +119,14 @@ static void setup(const saturn *m, nbg *n, int i)
 
 /* Special colour calculation bit of the last cell nbg_pixel() read (pattern name bit 12, or the
  * PNC supplement bit for one-word pattern names). Bitmaps never set it. */
-static bool g_cell_cc;
+static SBPC_THREAD_LOCAL bool g_cell_cc;
 /* Special priority bit (pattern name bit 13, PNC supplement bit 9, or BMPNA's bitmap bit) and the colour
  * code of the last dot nbg_pixel() read, for SFPRMD's per-cell and per-dot modes. */
-static bool g_cell_spr;
-static uint32_t g_dot;
+static SBPC_THREAD_LOCAL bool g_cell_spr;
+static SBPC_THREAD_LOCAL uint32_t g_dot;
 /* The pattern name (cell) of the last dot nbg_pixel() looked at, transparent or not; bitmaps: CELL_NONE. */
 #define CELL_NONE 0xFFFFFFFFu
-static uint32_t g_cell_pn;
+static SBPC_THREAD_LOCAL uint32_t g_cell_pn;
 
 /* Returns false when the pixel is transparent; *prio_extra unused. */
 static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col)
@@ -156,21 +163,20 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
     }
 
     {
-        int cw = n->big_char ? 16 : 8;
-        int plane_px_w = n->pw * 512, plane_px_h = n->ph * 512;
-        sx &= plane_px_w * 2 - 1;
-        sy &= plane_px_h * 2 - 1;
-        int plane = (sx / plane_px_w) + (sy / plane_px_h) * 2;
-        int px = sx % plane_px_w, py = sy % plane_px_h;
-        int page = (px / 512) + (py / 512) * n->pw;
-        int nx = (px % 512) / cw, ny = (py % 512) / cw;
+        int cw = 1 << n->cwsh;
+        sx &= (2 << n->pwsh) - 1;   /* non-negative from here: shifts and masks divide */
+        sy &= (2 << n->phsh) - 1;
+        int plane = (sx >> n->pwsh) + (sy >> n->phsh) * 2;
+        int px = sx & ((1 << n->pwsh) - 1), py = sy & ((1 << n->phsh) - 1);
+        int page = (px >> 9) + (py >> 9) * n->pw;
+        int nx = (px & 511) >> n->cwsh, ny = (py & 511) >> n->cwsh;
         int cols = n->big_char ? 32 : 64;
         uint32_t pagebytes = n->two_word ? (uint32_t)(cols * cols * 4) : (uint32_t)(cols * cols * 2);
         uint32_t pn = n->plane[plane] + (uint32_t)page * pagebytes + (uint32_t)(ny * cols + nx) * (n->two_word ? 4u : 2u);
         uint32_t chara, paladdr;
         bool hf = false, vf = false;
-        cx = (px % 512) % cw;
-        cy = (py % 512) % cw;
+        cx = px & (cw - 1);
+        cy = py & (cw - 1);
         if (!n->two_word) {
             uint16_t t = vw(m, pn);
             g_cell_pn = t;
@@ -198,7 +204,7 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
         if (hf) cx = cw - 1 - cx;
         if (vf) cy = cw - 1 - cy;
         int cell = 0;
-        if (n->big_char) { cell = (cy / 8) * 2 + (cx / 8); cx &= 7; cy &= 7; }
+        if (n->big_char) { cell = (cy >> 3) * 2 + (cx >> 3); cx &= 7; cy &= 7; }
         switch (ccn) { case 0: cellbytes = 32; break; case 1: cellbytes = 64; break; case 2: case 3: cellbytes = 128; break; default: cellbytes = 256; }
         addr = chara * 32u;
         if (n->big_char && !n->two_word) addr = (chara & ~3u) * 32u;
@@ -239,8 +245,8 @@ static int layer_prio(const nbg *n)
 
 /* Sprite colour calculation for the last dot sprite_pixel() returned: whether it qualifies
  * (CCCTL SPCCEN plus the SPCTL SPCCCS condition) and its ratio (CCRSA-D, picked by the dot's CC bits). */
-static bool g_spr_cc;
-static int g_spr_ratio;
+static SBPC_THREAD_LOCAL bool g_spr_cc;
+static SBPC_THREAD_LOCAL int g_spr_ratio;
 
 /* The frame buffer row behind display line sy. Double-density interlace (TVMD LSMD = 3) shows 448 lines:
  * the shown frame buffer holds one parity (two lines per row) and the previous field the other. */
@@ -520,6 +526,110 @@ static int mirror_edge(const saturn *m, const nbg *n, int W, int H, int ext, int
     return dense * 10 >= samples * 8 * 3 ? e : MIRROR_NONE;
 }
 
+/* One picture's drawing, shared by the tasks that draw it (sbpc_parallel): the registers read once, then each
+ * band of lines on its own. */
+typedef struct {
+    saturn *m;
+    uint32_t *out;
+    int W, H, OW, ext, park_zoom;
+    bool hires, disp, per_line, show_sprites, windows;
+    uint16_t tvmd;
+    uint32_t bkaddr;
+    nbg bg[4];
+    cc_regs cc;
+    win_regs wr;
+    int mir_lo[4], mir_hi[4];   /* per layer: the picture edges to mirror at, or MIRROR_NONE */
+    int mtask[8], nmtask;       /* the edges to look for: 2 * layer + side */
+} render_job;
+
+#define BAND 8   /* lines per drawing task */
+
+/* Task k: mtask[k] = 2i + side, layer i's picture edge on the left (0) or right (1) side, for the 16:9 mirroring. */
+static void mirror_task(void *ctx, int k)
+{
+    render_job *j = ctx;
+    int t = j->mtask[k], i = t >> 1;
+    int e = mirror_edge(j->m, &j->bg[i], j->W, j->H, j->ext, (t & 1) ? 1 : -1);
+    if (t & 1) j->mir_hi[i] = e;
+    else j->mir_lo[i] = e;
+}
+
+/* Task b: lines b * BAND to b * BAND + BAND - 1. */
+static void band_task(void *ctx, int b)
+{
+    const render_job *j = ctx;
+    const saturn *m = j->m;
+    const nbg *bg = j->bg;
+    const cc_regs *ccp = &j->cc;
+    const win_regs *wrp = &j->wr;
+    const int *mir_lo = j->mir_lo, *mir_hi = j->mir_hi;
+    uint32_t *out = j->out;
+    int W = j->W, H = j->H, OW = j->OW, ext = j->ext, park_zoom = j->park_zoom;
+    bool hires = j->hires, disp = j->disp, per_line = j->per_line, show_sprites = j->show_sprites, windows = j->windows;
+    uint16_t tvmd = j->tvmd;
+    uint32_t bkaddr = j->bkaddr;
+    int y_end = b * BAND + BAND < H ? b * BAND + BAND : H;
+    for (int y = b * BAND; y < y_end; y++) {
+        uint32_t back = rgb555(vw(m, per_line ? bkaddr + (uint32_t)y * 2 : bkaddr));
+        for (int x = 0; x < OW; x++) {
+            uint32_t col = back;
+            int best = 0, gx = x - ext;   /* gx: the game's x; x: the frame buffer's */
+            if (!disp && !(tvmd & 0x100)) { out[y * OW + x] = 0xFF000000u; continue; }
+            if (!disp) { out[y * OW + x] = offset_color(m, back); continue; }
+            /* later (lower-numbered) layers win ties: draw NBG3..0 then the sprite layer with >=.
+             * The runner-up is kept for colour calculation. */
+            uint32_t second = back;
+            int best2 = 0, top = -1, ratio_top = 0;
+            bool cc_top = false, sw = windows && sprite_window(m, x, y, hires);
+            for (int i = 3; i >= 0; i--) {
+                uint32_t c;
+                int pr;
+                /* special priority can only raise the layer by one (LSB) */
+                if (!bg[i].on || bg[i].prio == 0 || (bg[i].prio | (bg[i].sprmode ? 1 : 0)) < best2) continue;
+                if (windows && win_hidden(wrp, wrp->ctl[i], gx, y, sw)) continue;
+                {   /* past a picture's edge in the 16:9 sides: its mirror image (also over a flat border
+                     * column of up to 8 pixels inside the 4:3 picture, which overscan would hide) */
+                    int sx = gx, sy = y;
+                    if (mir_lo[i] != MIRROR_NONE && gx < mir_lo[i] && gx < 8) sx = 2 * mir_lo[i] - 1 - gx;
+                    else if (mir_hi[i] != MIRROR_NONE && gx > mir_hi[i] && gx >= W - 8) sx = 2 * mir_hi[i] + 1 - gx;
+                    if (i == 0 && park_zoom != 65536) {   /* the Bomber Stadium park, larger (see above) */
+                        sx = W / 2 + (int)(((int64_t)(gx - W / 2) * park_zoom) >> 16);
+                        sy = H / 2 + (int)(((int64_t)(y - H / 2) * park_zoom) >> 16);
+                    }
+                    if (!nbg_pixel(m, &bg[i], sx, sy, &c)) continue;
+                }
+                pr = layer_prio(&bg[i]);
+                if (pr == 0) continue;
+                if (pr >= best) {
+                    second = col; best2 = best;
+                    best = pr; col = c; top = i;
+                    cc_top = ccp->layer_on[i] && (ccp->mode[i] == 0 || (ccp->mode[i] == 1 && g_cell_cc));
+                    ratio_top = ccp->ratio[i];
+                } else {
+                    second = c; best2 = pr;
+                }
+            }
+            {
+                uint32_t c; int p;
+                if (show_sprites && !(windows && win_hidden(wrp, wrp->ctl[4], gx, y, sw)) &&
+                    sprite_pixel(m, x, y, hires, &c, &p) && p > 0) {
+                    if (p >= best) {
+                        second = col; best2 = best; best = p; col = c; top = 4;
+                        cc_top = g_spr_cc; ratio_top = g_spr_ratio;
+                    }
+                    else if (p >= best2) { second = c; best2 = p; }
+                }
+            }
+            if (cc_top && top >= 0 && !(windows && win_hidden(wrp, wrp->ctl[5], gx, y, sw))) {
+                if ((ccp->lncl >> (top == 4 ? 5 : top)) & 1)
+                    second = line_color(m, ccp, y);
+                col = color_calc(ccp, col, second, ratio_top);
+            }
+            out[y * OW + x] = offset_color(m, col);
+        }
+    }
+}
+
 void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
 {
     uint16_t tvmd = rg(m, 0x00);
@@ -529,9 +639,8 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
     int H = heights[(tvmd >> 4) & 3] * (((tvmd >> 6) & 3) == 3 ? 2 : 1);   /* double-density interlace: 448/480/512 */
     bool hires = (tvmd & 2) != 0;
     bool disp = (tvmd & 0x8000) != 0;
-    nbg bg[4];
-    cc_regs cc;
-    win_regs wr;
+    render_job job, *j = &job;
+    nbg *bg = j->bg;
     bool show_sprites = true, windows;
     uint16_t bktau = rg(m, 0xAC), bktal = rg(m, 0xAE);
     uint32_t bkaddr = ((uint32_t)(bktau & 7) << 16 | bktal) * 2;
@@ -544,9 +653,9 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
     m->render_extra = ext;
     *w = OW; *h = H;
     for (int i = 0; i < 4; i++) setup(m, &bg[i], i);
-    cc_setup(m, &cc);
-    win_setup(m, &wr, hires);
-    windows = (wr.ctl[0] | wr.ctl[1] | wr.ctl[2] | wr.ctl[3] | wr.ctl[4] | wr.ctl[5]) & 0x2A;
+    cc_setup(m, &j->cc);
+    win_setup(m, &j->wr, hires);
+    windows = (j->wr.ctl[0] | j->wr.ctl[1] | j->wr.ctl[2] | j->wr.ctl[3] | j->wr.ctl[4] | j->wr.ctl[5]) & 0x2A;
     {   /* developer: SBPC_LAYERS=hex mask (bit 0-3 NBG0-3, bit 4 sprites) hides layers */
         static int mask = -2;
         if (mask == -2) { const char *e = getenv("SBPC_LAYERS"); mask = e ? (int)strtol(e, NULL, 16) : -1; }
@@ -569,79 +678,28 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
         if (plain) ext_fill = false;
     }
     if (ext && ext_fill && bg[0].on) {
-        bool behind = (wr.ctl[0] & 0x0F) == 0x08 && wr.x0[1] == 16 && wr.x1[1] == 303 && wr.y0[1] == 16 && wr.y1[1] == 207;
+        const win_regs *wr = &j->wr;
+        bool behind = (wr->ctl[0] & 0x0F) == 0x08 && wr->x0[1] == 16 && wr->x1[1] == 303 && wr->y0[1] == 16 && wr->y1[1] == 207;
         if (behind) m->monitor_seen = m->frame + 1;
         if (m->monitor_seen && m->frame + 1 - m->monitor_seen < 60) {
             double t = (double)(m->frame + 1 - m->monitor_seen) / 60.0;
             park_zoom = (int)(65536.0 / (1.0 + (1.0 - t) / 3.0));
         }
     }
-    int mir_lo[4], mir_hi[4];   /* per layer: the picture edges to mirror at, or MIRROR_NONE */
-    for (int i = 0; i < 4; i++) {
-        mir_lo[i] = mir_hi[i] = MIRROR_NONE;
-        if (ext && ext_fill && bg[i].on && !(i == 0 && park_zoom != 65536)) {
-            mir_lo[i] = mirror_edge(m, &bg[i], W, H, ext, -1);
-            mir_hi[i] = mirror_edge(m, &bg[i], W, H, ext, 1);
+    j->m = m; j->out = out; j->W = W; j->H = H; j->OW = OW; j->ext = ext; j->park_zoom = park_zoom;
+    j->hires = hires; j->disp = disp; j->per_line = per_line; j->show_sprites = show_sprites; j->windows = windows;
+    j->tvmd = tvmd; j->bkaddr = bkaddr;
+    {   /* the layers' picture edges for the 16:9 sides, each layer and side on its own: they scan columns of
+           the layer, the costliest part of a widescreen picture */
+        j->nmtask = 0;
+        for (int i = 0; i < 4; i++) {
+            j->mir_lo[i] = j->mir_hi[i] = MIRROR_NONE;
+            if (ext && ext_fill && bg[i].on && !(i == 0 && park_zoom != 65536)) {
+                j->mtask[j->nmtask++] = 2 * i;
+                j->mtask[j->nmtask++] = 2 * i + 1;
+            }
         }
+        sbpc_parallel(j->nmtask, mirror_task, j);
     }
-
-    for (int y = 0; y < H; y++) {
-        uint32_t back = rgb555(vw(m, per_line ? bkaddr + (uint32_t)y * 2 : bkaddr));
-        for (int x = 0; x < OW; x++) {
-            uint32_t col = back;
-            int best = 0, gx = x - ext;   /* gx: the game's x; x: the frame buffer's */
-            if (!disp && !(tvmd & 0x100)) { out[y * OW + x] = 0xFF000000u; continue; }
-            if (!disp) { out[y * OW + x] = offset_color(m, back); continue; }
-            /* later (lower-numbered) layers win ties: draw NBG3..0 then the sprite layer with >=.
-             * The runner-up is kept for colour calculation. */
-            uint32_t second = back;
-            int best2 = 0, top = -1, ratio_top = 0;
-            bool cc_top = false, sw = windows && sprite_window(m, x, y, hires);
-            for (int i = 3; i >= 0; i--) {
-                uint32_t c;
-                int pr;
-                /* special priority can only raise the layer by one (LSB) */
-                if (!bg[i].on || bg[i].prio == 0 || (bg[i].prio | (bg[i].sprmode ? 1 : 0)) < best2) continue;
-                if (windows && win_hidden(&wr, wr.ctl[i], gx, y, sw)) continue;
-                {   /* past a picture's edge in the 16:9 sides: its mirror image (also over a flat border
-                     * column of up to 8 pixels inside the 4:3 picture, which overscan would hide) */
-                    int sx = gx, sy = y;
-                    if (mir_lo[i] != MIRROR_NONE && gx < mir_lo[i] && gx < 8) sx = 2 * mir_lo[i] - 1 - gx;
-                    else if (mir_hi[i] != MIRROR_NONE && gx > mir_hi[i] && gx >= W - 8) sx = 2 * mir_hi[i] + 1 - gx;
-                    if (i == 0 && park_zoom != 65536) {   /* the Bomber Stadium park, larger (see above) */
-                        sx = W / 2 + (int)(((int64_t)(gx - W / 2) * park_zoom) >> 16);
-                        sy = H / 2 + (int)(((int64_t)(y - H / 2) * park_zoom) >> 16);
-                    }
-                    if (!nbg_pixel(m, &bg[i], sx, sy, &c)) continue;
-                }
-                pr = layer_prio(&bg[i]);
-                if (pr == 0) continue;
-                if (pr >= best) {
-                    second = col; best2 = best;
-                    best = pr; col = c; top = i;
-                    cc_top = cc.layer_on[i] && (cc.mode[i] == 0 || (cc.mode[i] == 1 && g_cell_cc));
-                    ratio_top = cc.ratio[i];
-                } else {
-                    second = c; best2 = pr;
-                }
-            }
-            {
-                uint32_t c; int p;
-                if (show_sprites && !(windows && win_hidden(&wr, wr.ctl[4], gx, y, sw)) &&
-                    sprite_pixel(m, x, y, hires, &c, &p) && p > 0) {
-                    if (p >= best) {
-                        second = col; best2 = best; best = p; col = c; top = 4;
-                        cc_top = g_spr_cc; ratio_top = g_spr_ratio;
-                    }
-                    else if (p >= best2) { second = c; best2 = p; }
-                }
-            }
-            if (cc_top && top >= 0 && !(windows && win_hidden(&wr, wr.ctl[5], gx, y, sw))) {
-                if ((cc.lncl >> (top == 4 ? 5 : top)) & 1)
-                    second = line_color(m, &cc, y);
-                col = color_calc(&cc, col, second, ratio_top);
-            }
-            out[y * OW + x] = offset_color(m, col);
-        }
-    }
+    sbpc_parallel((H + BAND - 1) / BAND, band_task, j);   /* then the lines, in bands */
 }

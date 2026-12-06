@@ -256,7 +256,7 @@ endif()
 # ---- tests --------------------------------------------------------------------------
 if(SBPC_BUILD_TESTS)
   enable_testing()
-  foreach(t sha1 cue saturn_header identify iso9660 sh2_decode sh2_interp analyse saturn video m68k bup scsp chd export rec png)
+  foreach(t sha1 cue saturn_header identify iso9660 sh2_decode sh2_interp analyse saturn video m68k bup scsp chd export rec png parallel)
     add_executable(test_${t} tests/test_${t}.c)
     target_link_libraries(test_${t} PRIVATE sbpc_core)
     target_compile_options(test_${t} PRIVATE ${SBPC_WARNINGS})

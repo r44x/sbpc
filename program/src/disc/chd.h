@@ -34,5 +34,11 @@ bool chd_read_frame(chd *c, uint32_t frame, uint8_t out[CHD_FRAME], bool full);
 /* Decodes every hunk and checks its CRC-16 (with sync/ECC regenerated). Returns the number of bad
  * hunks, or -1 if the file can't be read. progress (may be NULL) gets 0..1. */
 long chd_verify(chd *c, void (*progress)(float frac, void *user), void *user);
+/* Reads frames [first, first + count) in order, user data only (full = false), decoding hunks on up to
+ * `threads` threads at once: hunks are compressed independently, and decoding is what makes hashing a
+ * CHD slow (7 s for a Saturn data track on one core). `each` gets the frames in order, a batch at a time;
+ * returning false stops. False when a hunk can't be read or `each` stopped. */
+bool chd_read_frames(chd *c, uint32_t first, uint32_t count, int threads,
+                     bool (*each)(const uint8_t *frames, uint32_t n, void *user), void *user);
 
 #endif

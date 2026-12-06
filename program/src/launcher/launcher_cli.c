@@ -18,6 +18,7 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/paths.h"
+#include "core/thread.h"
 #ifdef SBPC_HAVE_SDL
 #include "launcher/launcher_ui.h"
 #endif
@@ -1162,9 +1163,25 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
             fprintf(stderr, "can't read the recording %s\n", getenv("SBPC_REPLAY"));
         }
     }
+    /* developer: SBPC_FRAME_TIMES=file writes, every 300 frames, the host time a frame took on average and how
+       much ran natively and interpreted, and the picture drawn every frame as the game window does (render_ms):
+       where a slowdown starts, and whether it is the guest's code or the drawing */
+    FILE *ftimes = getenv("SBPC_FRAME_TIMES") ? fs_open(getenv("SBPC_FRAME_TIMES"), "w") : NULL;
+    uint64_t ft_at = sbpc_now_ns(), ft_native = m->dispatch.native_calls, ft_interp = m->dispatch.interp_steps, ft_render = 0;
+    if (ftimes) fprintf(ftimes, "frame\tms_per_frame\trender_ms\tnative_calls\tinterp_steps\n");
     for (int i = 0; i < frames; i++) {
         bool replayed = false;
         g_hist_on = g_hist && i >= frames - 30;
+        if (ftimes && i > 0 && i % 300 == 0) {
+            uint64_t now = sbpc_now_ns();
+            fprintf(ftimes, "%d\t%.3f\t%.3f\t%llu\t%llu\n", i, (double)(now - ft_at) / 300e6, (double)ft_render / 300e6,
+                    (unsigned long long)(m->dispatch.native_calls - ft_native), (unsigned long long)(m->dispatch.interp_steps - ft_interp));
+            fflush(ftimes);
+            ft_at = now;
+            ft_native = m->dispatch.native_calls;
+            ft_render = 0;
+            ft_interp = m->dispatch.interp_steps;
+        }
         if (replay.f) {
             rec_frame fr;
             if (!rec_read(&replay, &fr)) {
@@ -1231,6 +1248,13 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
             }
         }
         saturn_run_frame(m);
+        if (ftimes) {   /* the picture, as the game window draws it every frame */
+            static uint32_t fpix[704 * 512];
+            int fw, fh;
+            uint64_t t = sbpc_now_ns();
+            saturn_render(m, fpix, &fw, &fh);
+            ft_render += sbpc_now_ns() - t;
+        }
         if (getenv("SBPC_DUMP_AT") && (unsigned long)m->frame == strtoul(getenv("SBPC_DUMP_AT"), NULL, 10)) {
             /* developer: SBPC_DUMP_AT=frame writes low and high work RAM (2 MB) to wram_<frame>.bin in the logs */
             char dp[SBPC_PATH_MAX], dn[64];
@@ -1263,6 +1287,18 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
         }
         if (m->cpu[0].sleeping && !m->slave_on)
             break;
+    }
+    if (ftimes) fclose(ftimes);
+    if (getenv("SBPC_RENDER_BENCH")) {   /* developer: SBPC_RENDER_BENCH=n draws the last frame n times: the
+                                            renderer's cost, and a checksum of the picture to compare */
+        static uint32_t bpix[704 * 512];
+        int bw = 0, bh = 0, n = atoi(getenv("SBPC_RENDER_BENCH"));
+        uint64_t t = sbpc_now_ns(), sum = 0;
+        for (int k = 0; k < n; k++) saturn_render(m, bpix, &bw, &bh);
+        t = sbpc_now_ns() - t;
+        for (int k = 0; k < bw * bh; k++) sum = sum * 31 + bpix[k];
+        printf("Render: %dx%d, %.3f ms a picture over %d, checksum %016llX\n", bw, bh, n > 0 ? (double)t / 1e6 / n : 0.0, n,
+               (unsigned long long)sum);
     }
     if (g_hist) {
         for (int k = 0; k < (atoi(getenv("SBPC_PCHIST")) > 1 ? atoi(getenv("SBPC_PCHIST")) : 40); k++) {
@@ -1506,7 +1542,7 @@ static int scan_versions(const char *folder, lv_entry *out, int cap)
     const launcher_provider *p = launcher_provider_active();
     char dir[SBPC_PATH_MAX];
     launcher_games_dir(folder, dir, sizeof dir);
-    return p->scan ? p->scan(p->user, dir, out, cap) : 0;
+    return p->scan ? p->scan(p->user, dir, NULL, NULL, out, cap) : 0;
 }
 
 static int list_versions(const char *folder)

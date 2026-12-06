@@ -127,11 +127,11 @@ static int stored(state *s)
     return 0;
 }
 
+/* The fixed tables are built per block, not once into statics: CHD hunks are decoded on several threads. */
 static int fixed(state *s)
 {
-    static int built;
-    static huffman lencode, distcode;
-    if (!built) {
+    huffman lencode, distcode;
+    {
         short lengths[FIXLCODES];
         int sym = 0;
         for (; sym < 144; sym++) lengths[sym] = 8;
@@ -141,7 +141,6 @@ static int fixed(state *s)
         construct(&lencode, lengths, FIXLCODES);
         for (sym = 0; sym < MAXDCODES; sym++) lengths[sym] = 5;
         construct(&distcode, lengths, MAXDCODES);
-        built = 1;
     }
     return codes(s, &lencode, &distcode);
 }

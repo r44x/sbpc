@@ -48,6 +48,10 @@ static const uint8_t AI_LIKE[EXTRAS_COUNT] = {7, 2, 0};   /* Manjimaru, Miss Hon
  * 12, 13 and 14 get free banks instead. */
 #define FIGURE_BANK 0x200
 static const uint16_t EXTRA_BANK[EXTRAS_COUNT] = {0x330, 0x340, 0x350};
+/* The match tally ("3 WIN MATCH") draws character c's figures with bank 0x200 + 16c too, but loads an 80-colour
+ * palette of its own at 0x2C0-0x30F after the characters' (load_palette(37, 0x2C0)): 12, 13 and 14 would show
+ * its pale row colours. These banks are unused on that screen (USA, frame 12000 of the tally route). */
+static const uint16_t TALLY_BANK[EXTRAS_COUNT] = {0x0C0, 0x0D0, 0x0E0};
 
 /* The two graphics files: where they load, and the cartridge space their extended lists use. */
 enum { F_BASE2, F_BATTLE1, FILES };
@@ -100,6 +104,10 @@ typedef struct {
     uint32_t ai_picks;             /* the computer players' code reads a player's pick through this literal (it holds
                                       picks) into the current character, a row of its 12-row tables (USA 0x060B3D08) */
     uint32_t unlock_bit;           /* the bit of unlock the game tests (Japan 0x10, USA and Europe 0x04) */
+    /* the match tally: its loop's player_palette(c, 0x200 + 16c) call returns to tally_pal_ret; tally_bank_set:
+       its two mov.w Rm,@Rn that store a figure's colour bank (0x200 + 16 * pick) before drawing it (replaced
+       by MARK while the extras are on, see extras_override) */
+    uint32_t tally_pal_ret, tally_bank_set[2];
 } extras_addrs;
 
 static const extras_addrs ADDRS[] = {
@@ -114,9 +122,12 @@ static const extras_addrs ADDRS[] = {
       {0x0602E4CAu, 0xE20C, 0xE20F}, {0x0602E4EEu, 0xE10A, 0xE10F},   /* pedestals laid out: 12 / 10 -> 15 */
       {0x0602E79Au, 0xE40C, 0xE40F}, {0x0602E7B8u, 0xE40A, 0xE40F},   /* the per-pedestal loops */
       {0x0602E8F0u, 0xE30C, 0xE30F}, {0x0602E904u, 0xE30A, 0xE30F},
-      {0x0602EFA8u, 0xEB0C, 0xEB0F}, {0x0602EFAAu, 0xEB0A, 0xEB0F}},
+      {0x0602EFA8u, 0xEB0C, 0xEB0F}, {0x0602EFAAu, 0xEB0A, 0xEB0F},
+      {0x0603BC50u, 0xE20C, 0xE20F},     /* the match tally ("3 WIN MATCH") loads 6 animations and a palette for 12 */
+      {0x0603C638u, 0x2231, MARK}, {0x0603C842u, 0x2C51, MARK}},   /* and stores a figure's bank (tally_bank_set) */
      {{0x0602E4E8u, 0x060B60A4u}, {0x0602E610u, 0x060B607Cu}, {0x0602EFF4u, 0x060B607Cu}, {0x0602EFF8u, 0x060B60A4u}},
-     0x0602EE9Au, 0x0602EDEAu, 0x0600DC5Eu, 114, 0x0603EA08u, 0x06014914u, 0x10},
+     0x0602EE9Au, 0x0602EDEAu, 0x0600DC5Eu, 114, 0x0603EA08u, 0x06014914u, 0x10,
+     0x0603BC4Eu, {0x0603C638u, 0x0603C842u}},
     /* USA and Europe: the same code at other addresses (found by matching Japan's, masking PC-relative fields) */
     {"usa", 0x0602B7CAu, 0x0602B86Eu, 0x0602B916u, 0x06014F68u, 0x06008ECAu, 0x06008E06u, 0x06032976u,
      0x06068A8Eu, 0x0602B718u, 0x060C122Cu, 2911, 0x060FBF84u, 0x06068BDCu, 0x060BD904u,
@@ -126,9 +137,11 @@ static const extras_addrs ADDRS[] = {
      {{0x06032A1Eu, 12 * 34, 15 * 34}, {0x0602AF12u, 0x7E0C, 0x7E10}, {0x0602B1B0u, 0x760C, 0x760F},
       {0x0602B092u, 0xE20C, 0xE20F}, {0x0602B0B6u, 0xE10A, 0xE10F}, {0x0602B362u, 0xE40C, 0xE40F},
       {0x0602B380u, 0xE40A, 0xE40F}, {0x0602B4B8u, 0xE30C, 0xE30F}, {0x0602B4CCu, 0xE30A, 0xE30F},
-      {0x0602BB70u, 0xEB0C, 0xEB0F}, {0x0602BB72u, 0xEB0A, 0xEB0F}},
+      {0x0602BB70u, 0xEB0C, 0xEB0F}, {0x0602BB72u, 0xEB0A, 0xEB0F}, {0x06056338u, 0xE20C, 0xE20F},
+      {0x06056D48u, 0x2231, MARK}, {0x06056F52u, 0x2C51, MARK}},
      {{0x0602B0B0u, 0x060B5174u}, {0x0602B1D8u, 0x060B514Cu}, {0x0602BBBCu, 0x060B514Cu}, {0x0602BBC0u, 0x060B5174u}},
-     0x0602BA62u, 0x0602B9B2u, 0x0600996Au, 154, 0x0603443Cu, 0x06010B20u, 0x04},
+     0x0602BA62u, 0x0602B9B2u, 0x0600996Au, 154, 0x0603443Cu, 0x06010B20u, 0x04,
+     0x06056336u, {0x06056D48u, 0x06056F52u}},
     {"eur", 0x0602B39Au, 0x0602B43Eu, 0x0602B4E6u, 0x06014DC0u, 0x06008EBEu, 0x06008DFAu, 0x06032546u,
      0x060685EEu, 0x0602B2E8u, 0x060C0D8Cu, 2911, 0x060FBAE4u, 0x0606873Cu, 0x060BD464u,
      0x06027B96u, {0x06027EBAu, 0x0604A328u}, 0x0602BEFCu, 0x060C0BA4u,
@@ -137,9 +150,11 @@ static const extras_addrs ADDRS[] = {
      {{0x060325EEu, 12 * 34, 15 * 34}, {0x0602AAE2u, 0x7E0C, 0x7E10}, {0x0602AD80u, 0x760C, 0x760F},
       {0x0602AC62u, 0xE20C, 0xE20F}, {0x0602AC86u, 0xE10A, 0xE10F}, {0x0602AF32u, 0xE40C, 0xE40F},
       {0x0602AF50u, 0xE40A, 0xE40F}, {0x0602B088u, 0xE30C, 0xE30F}, {0x0602B09Cu, 0xE30A, 0xE30F},
-      {0x0602B740u, 0xEB0C, 0xEB0F}, {0x0602B742u, 0xEB0A, 0xEB0F}},
+      {0x0602B740u, 0xEB0C, 0xEB0F}, {0x0602B742u, 0xEB0A, 0xEB0F}, {0x06055F08u, 0xE20C, 0xE20F},
+      {0x06056918u, 0x2231, MARK}, {0x06056B22u, 0x2C51, MARK}},
      {{0x0602AC80u, 0x060B4CD4u}, {0x0602ADA8u, 0x060B4CACu}, {0x0602B78Cu, 0x060B4CACu}, {0x0602B790u, 0x060B4CD4u}},
-     0x0602B632u, 0x0602B582u, 0x0600995Eu, 154, 0x0603400Cu, 0x06010B14u, 0x04},
+     0x0602B632u, 0x0602B582u, 0x0600995Eu, 154, 0x0603400Cu, 0x06010B14u, 0x04,
+     0x06055F06u, {0x06056918u, 0x06056B22u}},
 };
 
 /* The pre-release build's character numbers for the two (in its base2 and battle1). */
@@ -994,15 +1009,12 @@ static bool build_palettes(saturn *m, extras_state *e)
     return true;
 }
 
-/* A character's palette for its current colour set straight into its select-screen colour bank. */
-static void show_colour(saturn *m, extras_state *e, int c)
+/* Palette r4 + 4 of our list (16 colours) straight into colour bank `bank`. */
+static void put_palette(saturn *m, int r4, uint32_t bank)
 {
-    int x = c - EXTRAS_FIRST, r4 = e->pal_r4[c][e->colour[c]];
-    uint32_t bank = x >= 0 ? EXTRA_BANK[x] : FIGURE_BANK + 16u * (uint32_t)c, p;
     int mode = (m->vdp2_regs[0x0E] >> 4) & 3;
     const uint8_t *pal;
-    if (!r4 && c != 0) return;
-    p = be32(m->cart_ram + PALS + (uint32_t)(r4 + 3) * 4);
+    uint32_t p = be32(m->cart_ram + PALS + (uint32_t)(r4 + 3) * 4);
     pal = p >= CART ? m->cart_ram + (p - CART) : m->wram_l + (p & 0xFFFFF);
     for (uint32_t i = 0; i < 16; i++) {
         uint16_t v = be16(pal + 4 + i * 2);
@@ -1014,6 +1026,14 @@ static void show_colour(saturn *m, extras_state *e, int c)
             put16(m->vdp2_cram + ((bank + i) & (mode == 0 ? 0x3FF : 0x7FF)) * 2, v);
         }
     }
+}
+
+/* A character's palette for its current colour set straight into its select-screen colour bank. */
+static void show_colour(saturn *m, extras_state *e, int c)
+{
+    int x = c - EXTRAS_FIRST, r4 = e->pal_r4[c][e->colour[c]];
+    if (!r4 && c != 0) return;
+    put_palette(m, r4, x >= 0 ? EXTRA_BANK[x] : FIGURE_BANK + 16u * (uint32_t)c);
 }
 
 /* ---- English name plates (USA, Europe) ---------------------------------------------------------------------
@@ -1576,6 +1596,14 @@ int extras_override(sh2_state *s)
     if (s->pc == a->player_palette && e->hooked[H_PLAYER_PALETTE]) {
         /* the battle palette (entry c + 4): the character's colour set; 12 and 13 have theirs after the list's last */
         int c = (int)(s->r[4] & 0xFF);
+        if (s->pr == a->tally_pal_ret && c < 16 && (e->colour[c] || extra_index(c) >= 0) && e->pal_r4[c][e->colour[c]]) {
+            /* the match tally loads from another palette list than base2's (ours): the set's palette straight
+               into the figure's bank, an extra character's into its tally bank (see TALLY_BANK) */
+            x = extra_index(c);
+            put_palette(m, e->pal_r4[c][e->colour[c]], x >= 0 ? TALLY_BANK[x] : s->r[5] & 0x7FF);
+            s->pc = s->pr;
+            return 1;
+        }
         if (c < 16 && e->pal_r4[c][e->colour[c]])
             s->r[4] = (uint32_t)e->pal_r4[c][e->colour[c]];
         s->r[15] -= 4;                            /* the replaced mov.l r14,@-r15 */
@@ -1595,6 +1623,16 @@ int extras_override(sh2_state *s)
     }
     if (!e->patched_code)
         return 0;
+    if ((s->pc == a->tally_bank_set[0] || s->pc == a->tally_bank_set[1]) && be16(m->wram_h + (s->pc & 0xFFFFF)) == MARK) {
+        /* the match tally gives a figure its bank (the replaced mov.w Rm,@Rn): an extra character's is its
+           tally bank, past the screen's own palette at 0x2C0 */
+        uint16_t w = s->pc == a->tally_bank_set[0] ? 0x2231 : 0x2C51, bank = (uint16_t)s->r[(w >> 4) & 15];
+        x = extra_index((bank - FIGURE_BANK) / 16);
+        if (bank >= FIGURE_BANK && (bank & 15) == 0 && x >= 0) bank = TALLY_BANK[x];
+        sh2_wr16(s, s->r[(w >> 8) & 15], bank);
+        s->pc += 2;
+        return 1;
+    }
     if (s->pc == a->set_anim) {
         /* the select screen's name plate: past the table's end for 12 and 13, theirs are after battle1's last */
         x = extra_index(m->wram_h[a->cursor & 0xFFFFF]);
