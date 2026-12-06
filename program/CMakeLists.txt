@@ -44,6 +44,7 @@ add_library(sbpc_core STATIC
   src/core/sha1.c
   src/core/png.c
   src/core/proc.c
+  src/core/thread.c
   src/core/json.c
   src/core/zip.c
   src/disc/cue.c
@@ -83,7 +84,8 @@ add_library(sbpc_core STATIC
 target_include_directories(sbpc_core PUBLIC src)
 target_link_libraries(sbpc_core PUBLIC ${CMAKE_DL_LIBS})
 if(UNIX)
-  target_link_libraries(sbpc_core PUBLIC m)   # pow() for the SCSP level tables
+  find_package(Threads REQUIRED)   # core/thread.c (the launcher's workers)
+  target_link_libraries(sbpc_core PUBLIC m Threads::Threads)   # pow() for the SCSP level tables
 endif()
 target_compile_options(sbpc_core PRIVATE ${SBPC_WARNINGS})
 target_compile_definitions(sbpc_core PUBLIC SBPC_VERSION_STRING="${PROJECT_VERSION}")
@@ -101,6 +103,7 @@ add_library(sbpc_ui STATIC
   src/ui/overlay_def.c
   src/ui/overlay.c
   src/ui/overlay_draw.c
+  src/ui/ui_image.c
 )
 target_include_directories(sbpc_ui PUBLIC src PRIVATE ${SBPC_LIBS_DIR})   # fonts/ui_fonts.h, kenney/prompts.h
 target_link_libraries(sbpc_ui PUBLIC sbpc_core)
@@ -195,8 +198,12 @@ endif()
 # ---- sbpc executable --------------------------------------------------------------
 set(SBPC_EXE_SOURCES src/main.c src/launcher/launcher_cli.c)
 if(SBPC_WITH_SDL)
-  list(APPEND SBPC_EXE_SOURCES src/launcher/launcher_gui.c src/launcher/play.c src/launcher/play_window.c
-       src/launcher/input.c src/launcher/ui_font.c src/platform/overlay_host.c)
+  # the launcher is the template's (launcher_ui, launcher_draw, launcher_gui ...); launcher_project.c is
+  # SBPC's provider: its versions, prepare and play
+  list(APPEND SBPC_EXE_SOURCES src/launcher/launcher_gui.c src/launcher/launcher_ui.c src/launcher/launcher_draw.c
+       src/launcher/launcher_provider.c src/launcher/launcher_demo.c src/launcher/launcher_shot.c
+       src/launcher/launcher_project.c src/launcher/play.c src/launcher/play_window.c src/launcher/input.c
+       src/launcher/window_icon.c src/platform/overlay_host.c src/platform/overlay_present.c)
 endif()
 if(WIN32)
   list(APPEND SBPC_EXE_SOURCES res/sbpc.rc)   # the program icon (res/icon.png, see scripts/icon_to_c.py)
@@ -214,7 +221,7 @@ if(SBPC_WITH_SDL)
   sbpc_embed_overlay(sbpc "${SBPC_OVERLAY_JSON}" sbpc_overlay_json)
   target_link_libraries(sbpc PRIVATE SDL3::SDL3-static)
   target_compile_definitions(sbpc PRIVATE SBPC_HAVE_SDL=1)
-  target_include_directories(sbpc PRIVATE "${SBPC_LIBS_DIR}/half-eighties" res)   # the launcher font (OFL), the icon
+  target_include_directories(sbpc PRIVATE res)   # the icon
 endif()
 
 # The launcher is copied to ../builds. From there it scans ../games by default and keeps built games,
@@ -235,7 +242,7 @@ if(WIN32 AND SBPC_WITH_SDL)
   sbpc_embed_overlay(sbpc_cli "${SBPC_OVERLAY_JSON}" sbpc_overlay_json)
   target_compile_options(sbpc_cli PRIVATE ${SBPC_WARNINGS})
   target_compile_definitions(sbpc_cli PRIVATE SBPC_HAVE_SDL=1 SBPC_CONSOLE=1)
-  target_include_directories(sbpc_cli PRIVATE "${SBPC_LIBS_DIR}/half-eighties" res)
+  target_include_directories(sbpc_cli PRIVATE res)
   set(SBPC_CLI_TARGET sbpc_cli)
   if(SBPC_COPY_TO_SOURCE)
     add_custom_command(TARGET sbpc_cli POST_BUILD
@@ -263,6 +270,14 @@ if(SBPC_BUILD_TESTS)
   target_compile_options(test_overlay PRIVATE ${SBPC_WARNINGS})
   sbpc_embed_overlay(test_overlay "${CMAKE_CURRENT_SOURCE_DIR}/tests/overlay_demo.json" sbpc_overlay_demo_json)
   add_test(NAME overlay COMMAND test_overlay WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+  # the template's launcher (no SDL): cartridges, actions, navigation, the mouse, the generic
+  # cartridge, drawing at several sizes
+  add_executable(test_launcher tests/test_launcher.c src/launcher/launcher_ui.c src/launcher/launcher_draw.c)
+  target_include_directories(test_launcher PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../libs)
+  target_link_libraries(test_launcher PRIVATE sbpc_ui)
+  target_compile_options(test_launcher PRIVATE ${SBPC_WARNINGS})
+  add_test(NAME launcher COMMAND test_launcher WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
   add_test(NAME overlay_json COMMAND sbpc_ovtool check "${SBPC_OVERLAY_JSON}")
   # SBPC's overlay.json (every setting keeps its 0.3 key and default) and moving 0.3's bindings
   add_executable(test_settings tests/test_settings.c)

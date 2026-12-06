@@ -10,7 +10,7 @@ const char *const ov_tab_names[OV_TABS] = {"Video", "Audio", "Controls", "Game",
 const char *const ov_tab_ids[OV_TABS] = {"video", "audio", "controls", "game", "saves", "recompilation", "system"};
 
 static const char *const type_ids[OVR_TYPES] = {"toggle", "segmented", "dropdown", "slider", "binding", "action",
-                                                "info", "separator"};
+                                                "info", "separator", "text"};
 
 /* The template's built-in rows. A project's row {"builtin": "<name>", ...} starts from one of these and
    overrides any field. Their keys and defaults are the ones the template's window code reads
@@ -114,6 +114,7 @@ static bool apply_fields(ov_row *r, const json_value *o, char *err, size_t cap)
     r->per_player = json_bool(o, "per_player", r->per_player);
     r->danger = json_bool(o, "danger", r->danger);
     r->stick = json_bool(o, "stick", r->stick);
+    r->ascii = json_bool(o, "ascii", r->ascii);
     r->min = (float)json_number(o, "min", r->min);
     r->max = (float)json_number(o, "max", r->max);
     r->step = (float)json_number(o, "step", r->step);
@@ -171,7 +172,8 @@ static bool apply_fields(ov_row *r, const json_value *o, char *err, size_t cap)
 
 static bool check_row(const ov_row *r, int line, char *err, size_t cap)
 {
-    bool value_row = r->type == OVR_TOGGLE || r->type == OVR_SEGMENTED || r->type == OVR_DROPDOWN || r->type == OVR_SLIDER;
+    bool value_row = r->type == OVR_TOGGLE || r->type == OVR_SEGMENTED || r->type == OVR_DROPDOWN || r->type == OVR_SLIDER ||
+                     r->type == OVR_TEXT;
     if ((value_row || r->type == OVR_BINDING || r->type == OVR_ACTION) && !r->label[0])
         return fail(err, cap, line, "%s row without a label", type_ids[r->type]);
     if (value_row && !r->ini[0]) return fail(err, cap, line, "\"%s\" has no ini key", r->label);
@@ -181,6 +183,50 @@ static bool check_row(const ov_row *r, int line, char *err, size_t cap)
         return fail(err, cap, line, "\"%s\": a slider needs min < max and a step", r->label);
     if (r->type == OVR_BINDING && !r->id[0]) return fail(err, cap, line, "binding \"%s\" has no id", r->label);
     if (r->type == OVR_ACTION && !r->action[0]) return fail(err, cap, line, "\"%s\" has no action", r->label);
+    return true;
+}
+
+/* The launcher section: {"console": "...", "title": "...", "facts": [...], "actions": [...]}, all
+   optional. */
+static bool load_launcher(ov_def *d, const json_value *o, char *err, size_t cap)
+{
+    static const char *const facts[] = {"product_code", "format", "version", "region", "native_code"};
+    static const char *const def_facts[] = {"product_code", "format", "version", "native_code"};
+    const json_value *v;
+    for (int i = 0; i < 4; i++) copy(d->lnc_facts[i], sizeof d->lnc_facts[i], def_facts[i]);
+    d->lnc_nfacts = 4;
+    if (!o) return true;
+    if (o->type != JSON_OBJECT) return fail(err, cap, o->line, "%s", "\"launcher\" is an object");
+    copy(d->lnc_console, sizeof d->lnc_console, json_string(o, "console", ""));
+    copy(d->lnc_title, sizeof d->lnc_title, json_string(o, "title", ""));
+    if ((v = json_get(o, "facts")) != NULL) {
+        if (v->type != JSON_ARRAY || v->count > OV_LNC_FACTS)
+            return fail(err, cap, v->line, "%s", "launcher.facts: a list of up to 6 facts");
+        d->lnc_nfacts = 0;
+        for (size_t i = 0; i < v->count; i++) {
+            bool known = false;
+            if (v->items[i].type != JSON_STRING) return fail(err, cap, v->items[i].line, "%s", "launcher.facts: names");
+            for (size_t k = 0; k < sizeof facts / sizeof facts[0]; k++) known |= strcmp(v->items[i].string, facts[k]) == 0;
+            if (!known) return fail(err, cap, v->items[i].line, "unknown launcher fact \"%s\"", v->items[i].string);
+            copy(d->lnc_facts[d->lnc_nfacts++], sizeof d->lnc_facts[0], v->items[i].string);
+        }
+    }
+    if ((v = json_get(o, "actions")) != NULL) {
+        if (v->type != JSON_ARRAY || v->count > OV_LNC_ACTIONS)
+            return fail(err, cap, v->line, "%s", "launcher.actions: a list of up to 4 row ids");
+        for (size_t i = 0; i < v->count; i++) {
+            const ov_row *r;
+            if (v->items[i].type != JSON_STRING) return fail(err, cap, v->items[i].line, "%s", "launcher.actions: row ids");
+            r = ov_def_find_id(d, v->items[i].string);
+            if (!r) return fail(err, cap, v->items[i].line, "launcher.actions: no row \"%s\"", v->items[i].string);
+            /* the action row has room for a dropdown or a segmented choice, sharing the overlay's setting */
+            if ((r->type != OVR_DROPDOWN && r->type != OVR_SEGMENTED) || r->per_player || !r->ini[0] || r->source[0])
+                return fail(err, cap, v->items[i].line,
+                            "launcher.actions: \"%s\" is not a dropdown or segmented row with choices of its own",
+                            v->items[i].string);
+            copy(d->lnc_actions[d->lnc_nactions++], sizeof d->lnc_actions[0], v->items[i].string);
+        }
+    }
     return true;
 }
 
@@ -251,6 +297,7 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
                 const json_value *bo = json_get(base, b);
                 if (!bo) { fail(err, cap, ro->line, "unknown builtin \"%s\"", b); goto done; }
                 copy(r->id, sizeof r->id, b);
+                copy(r->builtin, sizeof r->builtin, b);
                 if (!apply_fields(r, bo, err, cap)) goto done;
             } else if (!json_get(ro, "type")) {
                 fail(err, cap, ro->line, "%s", "a row has a \"type\" or a \"builtin\"");
@@ -266,8 +313,10 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
                 copy(r->choices[1].label, sizeof r->choices[1].label, "On");
                 copy(r->choices[1].value, sizeof r->choices[1].value, "1");
             }
-            if (r->type == OVR_BINDING || r->type == OVR_ACTION || r->type == OVR_INFO || r->type == OVR_SEPARATOR)
+            if (r->type == OVR_BINDING || r->type == OVR_ACTION || r->type == OVR_INFO || r->type == OVR_SEPARATOR ||
+                r->type == OVR_TEXT)
                 r->launcher = false;
+            if (r->type == OVR_TEXT && (r->max < 1 || r->max > 95)) r->max = 32;
             if (r->type == OVR_BINDING || (r->type == OVR_DROPDOWN && r->source[0])) r->live = r->live || r->type == OVR_BINDING;
             if (!check_row(r, ro->line, err, cap)) goto done;
         }
@@ -280,6 +329,7 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
                 snprintf(err, cap, "the ini key \"%s\" is used by two rows", d->rows[i].ini);
                 goto done;
             }
+    if (!load_launcher(d, json_get(root, "launcher"), err, cap)) goto done;
     ok = true;
 done:
     json_free(root);
@@ -301,6 +351,20 @@ const ov_row *ov_def_row(const ov_def *d, int tab, int i)
 {
     if (tab < 0 || tab >= OV_TABS || i < 0 || i >= d->tab_count[tab]) return NULL;
     return &d->rows[d->tab_first[tab] + i];
+}
+
+const ov_row *ov_def_find_id(const ov_def *d, const char *id)
+{
+    for (int i = 0; i < d->nrows; i++)
+        if (strcmp(d->rows[i].id, id) == 0) return &d->rows[i];
+    return NULL;
+}
+
+const ov_row *ov_def_window_mode(const ov_def *d)
+{
+    for (int i = 0; i < d->nrows; i++)
+        if (strcmp(d->rows[i].builtin, "window_mode") == 0 && d->rows[i].ini[0] && d->rows[i].nchoices >= 2) return &d->rows[i];
+    return NULL;
 }
 
 const ov_row *ov_def_find_ini(const ov_def *d, const char *ini, int *player)
@@ -351,7 +415,7 @@ bool ov_def_manifest_settings(const ov_def *d, char *out, size_t cap, int indent
         const ov_row *r = &d->rows[i];
         const char *group = r->tab == OV_TAB_VIDEO ? "Video" : r->tab == OV_TAB_AUDIO ? "Audio"
                           : r->tab == OV_TAB_CONTROLS ? "Controls" : "Game";
-        if (!r->launcher || r->per_player || !r->ini[0] || r->source[0]) continue;
+        if (!r->launcher || r->per_player || !r->ini[0] || (r->source[0] && r->nchoices == 0)) continue;
         if (r->type != OVR_TOGGLE && r->type != OVR_SEGMENTED && r->type != OVR_DROPDOWN && r->type != OVR_SLIDER) continue;
         append(out, cap, first ? "\n" : ",\n");
         first = false;

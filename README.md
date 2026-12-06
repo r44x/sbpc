@@ -35,8 +35,8 @@ Dumps can be **cue/bin**, **ISO + WAV** or **CHD**. Other versions and other gam
 
 If you own that disc, SBPC adds them to every version you play, as real characters with their own colours and name plates (in English on the USA and European versions):
 
-1. Put your dump of the demo disc in the games folder, next to your *Saturn Bomberman* dump. The launcher lists it as **Supported**.
-2. Pick it and press **Import extra assets**. It takes a second or two, and the demo disc isn't needed afterwards.
+1. Put your dump of the demo disc in the games folder, next to your *Saturn Bomberman* dump.
+2. In the launcher, select your version of the game and press **Import extra characters** (the button is there while the demo disc is in the games folder). It takes a second or two, and the demo disc isn't needed afterwards.
 3. Start any version, switch on **Extra characters** in the in-game menu (**F1 → Game**) and open the Battle Game: Ziria and Pretty Bomber are on the character select with Manto, Yuna and **Mecha** (メカ), 15 characters in all.
 
 The same switch turns them all off again; your choice is saved with your settings.
@@ -51,8 +51,8 @@ Ziria and Pretty Bomber come with SBPC 0.3.0.
 
 ## Play
 
-1. Start SBPC. The launcher lists the discs in its games folder and subfolders; **F2** picks another folder.
-2. Pick your disc and press **Build & Play**. The first time, SBPC prepares the game from your disc (a few seconds, and about 530 MB of space). After that the button reads **Play**, and your original dump isn't needed any more.
+1. Start SBPC. The launcher shows a cartridge for each version it finds in its games folder and subfolders. If it finds none, **Open games folder** opens the folder to put your disc in.
+2. Select your version with Left / Right and press **Recompile**. The first time, SBPC prepares the game from your disc (a few seconds, and about 530 MB of space). After that the button reads **Play**, and your original dump isn't needed any more.
 3. Press **F1** (or **L3+R3** on a pad) at any time for the in-game menu: video, audio, controls, the extra characters, restarting and quitting. Changes take effect when you press **Apply**.
 
 | Saturn | Keyboard | Gamepad |
@@ -73,6 +73,6 @@ Building, the command line and the code layout are in [program/docs/DEVELOPMENT.
 
 ## Licence
 
-SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), and the launcher font is [Half Eighties](https://harvettfox96.neocities.org/) by Jayvee Enaguas (SIL Open Font License 1.1). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
+SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), the fonts Inter Tight, Space Grotesk and JetBrains Mono (SIL Open Font License 1.1), and Kenney's Input Prompts (CC0). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
 
 SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. *Saturn Bomberman* is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega.

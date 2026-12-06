@@ -249,6 +249,12 @@ static bool find_cue(const char *what, char *out, size_t cap)
         snprintf(out, cap, "%s", what);
         return true;
     }
+    for (int i = 0; i < GAME_VERSION_COUNT; i++) {   /* the game's own copy, made by its recompilation, first */
+        disc_identity built;
+        memset(&built, 0, sizeof built);
+        built.version = &GAME_VERSIONS[i];
+        if (strcmp(GAME_VERSIONS[i].id, what) == 0 && launcher_installed_image(&built, out, cap)) return true;
+    }
     config_init(&cfg);
     config_load(&cfg, launcher_config_path());
     dir = config_get(&cfg, "games_dir", paths_games_dir());   /* default: SBPC/games */

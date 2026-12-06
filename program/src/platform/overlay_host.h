@@ -6,7 +6,8 @@
      quit                 ovh_request() says so; the program quits
      open_saves           the save folder in the file manager
      export_saves         a native save dialog, then an uncompressed .zip of the save folder
-     import_saves         a native open dialog; the saves go to saves.bak-<date> first
+     import_saves         a native open dialog (a .zip, or a folder through the import_dir hook);
+                          the saves go to saves.bak-<date> first
      reset_recompilation  removes the build stamp, so the next start recompiles
    A project adds its own actions, lists, texts and settings through ovh_project; one that returns
    true from its action hook replaces the default. One overlay per program (the window is one). */
@@ -31,6 +32,12 @@ typedef struct {
     void (*apply)(void *user, const char *key, const char *value);
     /* SBPC: a row greyed out or hidden for now (OVRS_*), by its id; NULL: every row as defined */
     int (*row_state)(void *user, const char *row_id);
+    /* the prompts to show for a controller of this family (UIP_FAMILY_*): a project whose own setting
+       picks the game's button pictures shows the same ones here */
+    int (*pad_family)(void *user, int family);
+    /* Import saves picked a file that isn't a .zip: the folder of saves it belongs to (an older
+       project's export), copied in place of the saves. NULL: only .zip files are offered. */
+    bool (*import_dir)(void *user, const char *picked, char *dir, size_t cap);
 } ovh_project;
 
 typedef struct {
@@ -57,9 +64,22 @@ bool ovh_is_open(void);
 void ovh_open(void);
 
 /* Shows the game's picture (RGBA at its own size, letterboxed by the GPU; NULL: black) with the
-   overlay over it. The overlay keeps only its own part of the window, drawn again only when it
-   changed and freed (with the text and prompt caches) while it is closed. */
+   overlay over it, through the window's SDL renderer (platform/overlay_present.c). The overlay keeps
+   only its own part of the window, drawn again only when it changed and freed (with the text and
+   prompt caches) while it is closed. */
 void ovh_present(const uint8_t *game_rgba, int w, int h, bool smooth);
+
+/* The same for a program that draws its frames itself (OpenGL ...): the overlay over a window of
+   pw x ph pixels as a dim over the whole window, then an RGBA layer (straight alpha) at x, y, shown
+   1:1. changed says the layer's pixels are new since the last call (upload them again). Returns
+   false, with nothing to draw, while the overlay is closed: its layer and caches are freed then. */
+typedef struct {
+    const uint8_t *layer;
+    int x, y, w, h;
+    uint8_t dim_r, dim_g, dim_b, dim_a;   /* dim_a 0: no dim (the compact layout fills the window) */
+    bool changed;
+} ovh_layer;
+bool ovh_compose(int pw, int ph, ovh_layer *out);
 
 int ovh_request(void);          /* OVH_QUIT once the player chose Quit (or Restart, after relaunching) */
 overlay *ovh_overlay(void);

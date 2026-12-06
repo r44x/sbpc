@@ -43,7 +43,6 @@ def files(build):
             ('recomplauncher.json', os.path.join(ROOT, 'program', 'packaging', 'recomplauncher.json')),
             ('licenses/SDL3/LICENSE.txt', os.path.join(ROOT, 'libs', 'SDL', 'LICENSE.txt')),
             ('licenses/TinyCC/COPYING', os.path.join(ROOT, 'libs', 'tinycc', 'COPYING')),
-            ('licenses/Half Eighties/OFL.txt', os.path.join(ROOT, 'libs', 'half-eighties', 'OFL.txt')),
             # the overlay's fonts and button prompts (libs/fonts, libs/kenney)
             ('licenses/Inter Tight/OFL.txt', os.path.join(ROOT, 'libs', 'fonts', 'OFL-InterTight.txt')),
             ('licenses/Space Grotesk/OFL.txt', os.path.join(ROOT, 'libs', 'fonts', 'OFL-SpaceGrotesk.txt')),

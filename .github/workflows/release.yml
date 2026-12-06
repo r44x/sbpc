@@ -101,7 +101,6 @@ jobs:
           cp program/packaging/recomplauncher.json $D/
           cp libs/SDL/LICENSE.txt $D/usr/share/doc/sbpc/licenses/SDL3-LICENSE.txt
           cp libs/tinycc/COPYING $D/usr/share/doc/sbpc/licenses/TinyCC-COPYING
-          cp libs/half-eighties/OFL.txt $D/usr/share/doc/sbpc/licenses/HalfEighties-OFL.txt
           cp libs/fonts/OFL-InterTight.txt libs/fonts/OFL-SpaceGrotesk.txt libs/fonts/OFL-JetBrainsMono.txt $D/usr/share/doc/sbpc/licenses/
           cp libs/kenney/License.txt $D/usr/share/doc/sbpc/licenses/Kenney-Input-Prompts-CC0.txt
           python3 program/scripts/icon_to_c.py program/res/icon.png "$RUNNER_TEMP" $D/sbpc.png

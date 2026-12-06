@@ -83,4 +83,4 @@ launcher        launcher, game window, in-game menu, input
 
 ## Licences
 
-SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL). TinyCC is built as a separate program, `sbpc-tcc`, and must never be linked into SBPC. The launcher font is [Half Eighties](https://harvettfox96.neocities.org/) by Jayvee Enaguas (SIL Open Font License 1.1, see `libs/half-eighties/`).
+SBPC is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL). TinyCC is built as a separate program, `sbpc-tcc`, and must never be linked into SBPC. The launcher's and the in-game overlay's fonts are Inter Tight, Space Grotesk and JetBrains Mono (SIL Open Font License 1.1, `libs/fonts/`), and the button pictures are [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (CC0, `libs/kenney/`).

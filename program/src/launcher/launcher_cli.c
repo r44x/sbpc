@@ -18,6 +18,9 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/paths.h"
+#ifdef SBPC_HAVE_SDL
+#include "launcher/launcher_ui.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1467,6 +1470,108 @@ static int cmd_extract(const char *image, const char *cue_out)
     return 0;
 }
 
+/* ---- the launcher's versions (launcher_project.c): list, prepare one ---- */
+
+static const char *const *saved_argv;
+
+void launcher_remember_argv(int argc, char **argv)
+{
+    (void)argc;
+    saved_argv = (const char *const *)argv;   /* argv[argc] is NULL, as C promises */
+}
+
+const char *const *launcher_argv(void) { return saved_argv; }
+
+void launcher_games_dir(const char *override, char *out, size_t cap)
+{
+    config c;
+    const char *set;
+    if (override && override[0]) { snprintf(out, cap, "%s", override); return; }
+    config_init(&c);
+    config_load(&c, launcher_config_path());
+    set = config_get(&c, "games_dir", "");
+    if (set[0]) snprintf(out, cap, "%s", set);
+    else if (paths_games_dir()) snprintf(out, cap, "%s", paths_games_dir());
+    else {
+        char p[SBPC_PATH_MAX];
+        fs_join(p, paths_data_dir(), "games");
+        snprintf(out, cap, "%s", p);
+    }
+    config_free(&c);
+}
+
+#ifdef SBPC_HAVE_SDL
+static int scan_versions(const char *folder, lv_entry *out, int cap)
+{
+    const launcher_provider *p = launcher_provider_active();
+    char dir[SBPC_PATH_MAX];
+    launcher_games_dir(folder, dir, sizeof dir);
+    return p->scan ? p->scan(p->user, dir, out, cap) : 0;
+}
+
+static int list_versions(const char *folder)
+{
+    static lv_entry e[LV_MAX_ENTRIES];
+    int n = scan_versions(folder, e, LV_MAX_ENTRIES);
+    for (int i = 0; i < n; i++)
+        printf("%-8s %s %s (%s, %s, %s): %s%s%s%s\n", e[i].id, e[i].name, e[i].version, e[i].product_code, e[i].format,
+               e[i].region, lnc_state_label(e[i].state), e[i].untested ? ", untested" : "", e[i].problem[0] ? " - " : "",
+               e[i].problem);
+    if (!n) printf("no supported versions\n");
+    return 0;
+}
+
+typedef struct { const char *status; } prep_ctx;
+
+/* The launcher reads this file while it waits: "<0..1><TAB><what>". Also printed for a person. */
+static void prep_progress(void *ctx, float done, const char *what)
+{
+    prep_ctx *c = ctx;
+    printf("  %3d%%  %s\n", (int)(done * 100 + 0.5f), what ? what : "");
+    fflush(stdout);
+    if (c->status) {
+        FILE *f = fs_open(c->status, "wb");
+        if (f) {
+            fprintf(f, "%.3f\t%s\n", (double)done, what ? what : "");
+            fclose(f);
+        }
+    }
+}
+
+/* prepare <version id> [--status <file>]: the launcher's Recompile. Exit codes: 0 done, 1 failed, 3 no
+   such version or it can't be recompiled. */
+static int prepare_version(int argc, char **argv)
+{
+    static lv_entry e[LV_MAX_ENTRIES];
+    const launcher_provider *p = launcher_provider_active();
+    const char *id = NULL;
+    prep_ctx ctx = {NULL};
+    int n;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--status") == 0 && i + 1 < argc) ctx.status = argv[++i];
+        else if (argv[i][0] != '-') id = argv[i];
+    }
+    n = scan_versions(NULL, e, LV_MAX_ENTRIES);
+    for (int i = 0; i < n; i++) {
+        char err[256] = "";
+        if (!id || strcmp(e[i].id, id) != 0) continue;
+        if (e[i].state == LV_NOT_FOUND || e[i].state == LV_CANT_RECOMPILE) {
+            fprintf(stderr, "%s: %s\n", e[i].id, e[i].problem[0] ? e[i].problem : lnc_state_label(e[i].state));
+            return 3;
+        }
+        printf("recompiling %s (%s)\n", e[i].id, e[i].name);
+        if (!p->prepare || !p->prepare(p->user, &e[i], prep_progress, &ctx, err, sizeof err)) {
+            fprintf(stderr, "%s: %s\n", e[i].id, err[0] ? err : "failed");
+            LOGE(SUB_LAUNCHER, "prepare %s: %s", e[i].id, err[0] ? err : "failed");
+            return 1;
+        }
+        return 0;
+    }
+    fprintf(stderr, "no version \"%s\"\n", id ? id : "");
+    return 3;
+}
+#endif
+
 static void usage(void)
 {
     printf("usage: sbpc --cli <command>      (<image> is a .cue, for cue/bin or ISO+WAV, or a .chd)\n"
@@ -1481,6 +1586,9 @@ static void usage(void)
            "                            setup step); no image: build the last prepared game again from\n"
            "                            its own copy. 'sbpc --play built' then plays it. --extras also\n"
            "                            imports Ziria and Pretty Bomber from the Flash SegaSaturn demo disc\n"
+           "  prepare <version id> [--status <file>]   the launcher's Recompile (usa, eur, jpn, jdemo)\n"
+           "  launcher-list [folder]    the supported versions and their state, as the launcher shows them\n"
+           "  launcher-shot ...         a PNG of the launcher (launcher-shot --help)\n"
            "  art <image>               save the launcher wallpaper from a built game (runs it headless)\n"
            "  boot <image> [frames] [--screenshot] [--screenshot-every=N]\n"
            "                            run the game headless and report; screenshots go to the\n"
@@ -1505,6 +1613,15 @@ int launcher_cli(int argc, char **argv)
         return argc < 1 ? 2 : 0;
     }
 
+#ifdef SBPC_HAVE_SDL
+    /* the template launcher's commands; "prepare <version id>" (not an image) is the launcher's */
+    if (strcmp(argv[0], "launcher-shot") == 0) { config_free(&cfg); return launcher_shot(argc - 1, argv + 1); }
+    if (strcmp(argv[0], "launcher-list") == 0) { config_free(&cfg); return list_versions(argc > 1 ? argv[1] : NULL); }
+    if (strcmp(argv[0], "prepare") == 0 && argc > 1 && argv[1][0] != '-' && !disc_is_image_name(argv[1])) {
+        config_free(&cfg);
+        return prepare_version(argc, argv);
+    }
+#endif
     if (strcmp(argv[0], "info") == 0) {
         printf("version : %s\n", SBPC_VERSION_STRING);
         printf("data    : %s%s\n", paths_data_dir(), paths_is_portable() ? " (portable)" : "");

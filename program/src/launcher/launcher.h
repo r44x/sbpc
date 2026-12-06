@@ -10,9 +10,19 @@ int launcher_cli(int argc, char **argv);
 
 #include "disc/identify.h"
 
-/* Returns process exit code. Only available when built with SDL3. When the user picks Build & Play,
- * the disc's .cue path is written to play_cue (otherwise it is left empty) and the caller runs it. */
-int launcher_gui(char *play_cue, size_t cap);
+/* The launcher window (the template's, docs/LAUNCHER.md; launcher_project.c is SBPC's provider). It
+ * recompiles in a child process ("--cli prepare <id>") and starts the game as its own process
+ * ("--play <id> --from-launcher"). Returns the process exit code. Only available when built with SDL3. */
+int launcher_gui(void);
+/* The command line the program started with (NULL-terminated): the launcher starts itself again
+ * with it (Restart, recompiling, playing). */
+void launcher_remember_argv(int argc, char **argv);
+const char *const *launcher_argv(void);
+/* The games folder: an override, else the games_dir setting, else SBPC/games (or <data>/games
+ * outside the repository layout). */
+void launcher_games_dir(const char *override, char *out, size_t cap);
+/* sbpc --cli launcher-shot: a picture of the launcher without a window (launcher_shot.c). */
+int launcher_shot(int argc, char **argv);
 
 /* Recompiles every module of a disc into <data>/generated/<version>. msg receives a one-line summary. */
 bool launcher_build(const char *cue, bool verbose, char *msg, size_t cap);

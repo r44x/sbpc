@@ -1,5 +1,4 @@
-/* The program icon on a window (ui_font.c), for code that doesn't use the launcher's drawing: its
- * ui_rgb would clash with the overlay's canvas (ui/ui_canvas.h). */
+/* The program icon on a window (window_icon.c): the game's and the launcher's. */
 #ifndef SBPC_LAUNCHER_WINDOW_ICON_H
 #define SBPC_LAUNCHER_WINDOW_ICON_H
 

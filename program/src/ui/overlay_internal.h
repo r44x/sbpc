@@ -10,7 +10,7 @@
 enum {
     HIT_PANEL, HIT_TAB, HIT_TAB_PREV, HIT_TAB_NEXT, HIT_CLOSE, HIT_ROW, HIT_SEGMENT, HIT_DROPDOWN, HIT_SLIDER,
     HIT_TOGGLE, HIT_BIND, HIT_BUTTON, HIT_CHIP, HIT_ADD_PLAYER, HIT_RESET, HIT_APPLY, HIT_DIALOG, HIT_DIALOG_BUTTON,
-    HIT_DD_ITEM, HIT_DD_LIST, HIT_LIST
+    HIT_DD_ITEM, HIT_DD_LIST, HIT_LIST, HIT_TEXT
 };
 
 /* The design's colours. */
@@ -34,6 +34,8 @@ extern const uint32_t ov_player_colors[OV_MAX_PLAYERS];
 const ov_row *ov_vis_row(const overlay *o, int i);
 bool ov_vis_focusable(const overlay *o, int i);
 bool ov_vis_disabled(const overlay *o, int i);   /* shown greyed (Button prompts of players 2+) */
+/* Is the mouse over this hit (HIT_*, its index)? For HIT_ROW: anywhere on row i. */
+bool ov_hovered(const overlay *o, int kind, int a);
 /* The setting key of a row for a player; col picks a binding's keys (0) or pad (1) value. */
 void ov_row_key(const overlay *o, const ov_row *r, int player, int col, char *out, size_t cap);
 const char *ov_row_value(const overlay *o, const ov_row *r, int player, int col);

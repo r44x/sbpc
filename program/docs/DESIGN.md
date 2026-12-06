@@ -8,7 +8,7 @@ The single reference for SBPC: what it is, the decisions behind it, how each par
 
 - A PC port of **Saturn Bomberman** for **Windows and Linux**, made by static recompilation of the game's SH-2 code on the player's own PC.
 - **Bring your own disc.** The repository and the released downloads contain no game data: no assets, no code bytes, no translated code. The only per-game facts stored are identifiers (product, version, hashes) and addresses. Everything derived from a disc stays in the player's data folder.
-- **Dependencies:** only **SDL3** (platform layer) and **TinyCC** (compiler on the player's PC), as git submodules in `libs/`, plus the Half Eighties pixel font (OFL 1.1) for the launcher. No BIOS file. Codecs (CHD's LZMA, Deflate and FLAC) are SBPC's own code.
+- **Dependencies:** only **SDL3** (platform layer) and **TinyCC** (compiler on the player's PC), as git submodules in `libs/`, plus the PCUP fonts (Inter Tight, Space Grotesk, JetBrains Mono, OFL 1.1) and Kenney's Input Prompts (CC0) for the launcher and the overlay (Half Eighties until 0.4). No BIOS file. Codecs (CHD's LZMA, Deflate and FLAC) are SBPC's own code.
 - **Licence:** MIT. TinyCC (LGPL) is built as a **separate program**, `sbpc-tcc`, and never linked into `sbpc`.
 - **Language and build:** C11 with CMake presets. MSVC (VS 2022 Build Tools) on Windows, gcc or clang on Linux. Warning-free under `-Wall -Wextra -Wpedantic` and MSVC `/W4`.
 - **One program:** `sbpc` is the launcher, the recompiler and the game runtime. On Windows, `sbpc-cli.exe` is the same program as a console application (the GUI build doesn't hold the terminal).
@@ -21,7 +21,7 @@ The single reference for SBPC: what it is, the decisions behind it, how each par
 ```
 SBPC/
   program/     SBPC itself: CMakeLists.txt, presets, src/, tests/, scripts/, packaging/, res/, docs/
-  libs/        SDL (submodule), tinycc (submodule), half-eighties (font)
+  libs/        SDL (submodule), tinycc (submodule), fonts, kenney (prompts)
   games/       the player's dumps (ignored, except its README)
   builds/      sbpc, sbpc-cli, sbpc-tcc and tcc/ copied by the build (ignored; releases ship them)
   recompiled/  data folder in the repository layout (ignored)
@@ -97,7 +97,7 @@ Pipeline: the **launcher** scans a folder and **identifies** each disc; **Build*
 - `runtime/`: `dispatch.c` (address → function, code checks), `loader.c` (`LoadLibraryW` / `dlopen`, ABI and disc-hash checks), `tcc_build.c` (the TinyCC command and prelude), `tcc_include/`.
 - `m68k/`: 68000 interpreter (sound CPU).
 - `saturn/`: the machine. `saturn.c` (bus, frame loop, SH-2 on-chip peripherals, report, feature survey), `saturn_bios.c` (BIOS HLE, backup library), `saturn_bup.c` (backup format), `saturn_cdb.c`, `saturn_scu.c`, `saturn_smpc.c`, `saturn_scsp.c`, `saturn_vdp1.c`, `saturn_vdp2.c`, `saturn_rec.c` (input recordings).
-- `launcher/`: `launcher_gui.c` (launcher), `launcher_cli.c` (`--cli` commands, Build, wallpaper), `play.c` (game window), `play_window.c` (the overlay's window calls on `play.c`'s renderer), `input.c` (players, devices, bindings), `settings_migrate.c` (0.3 settings to per-player keys); `ui/` and `platform/overlay_host.c` are PCUP's overlay, `scan.c`, `ui_font.c` (shared look).
+- `launcher/`: `launcher_gui.c` (launcher), `launcher_cli.c` (`--cli` commands, Build, wallpaper), `play.c` (game window), `play_window.c` (the overlay's window calls on `play.c`'s renderer), `input.c` (players, devices, bindings), `settings_migrate.c` (0.3 settings to per-player keys); `ui/` and `platform/overlay_host.c` are PCUP's overlay, `scan.c` (with its cache, `scan_cache.txt`); since 2026-12-06 the PCUP Launcher's `launcher_ui.c`, `launcher_draw.c`, `launcher_provider.c` and SBPC's provider `launcher_project.c` (`ui_font.c` and the green launcher before).
 
 ## 5. Discs
 
@@ -191,6 +191,19 @@ Pipeline: the **launcher** scans a folder and **identifies** each disc; **Build*
 
 ## 9. Launcher (`launcher_gui.c`)
 
+**Since 2026-12-06 the launcher is the PCUP Launcher** (the template's `docs/LAUNCHER.md`; the user: every project uses it). What follows this paragraph is the 0.1-0.4 launcher, kept as history: its green look, Half Eighties text, the list and the F2 folder picker are gone. Build, the extras import, the wallpaper extraction and the stamp are unchanged. SBPC writes only:
+- **The provider** (`launcher/launcher_project.c`):
+  - **scan:** every version in `GAME_VERSIONS`, one cartridge each, from its disc in the games folder or SBPC's own copy (`scan_add_installed`). The state is Ready when `launcher_build_current`, Not recompiled when found, otherwise Not found: no cartridge (the template's rule, the user 2026-12-06). With no disc found, the launcher shows its generic cartridge, "Saturn Bomberman" (`launcher.title`, since `header.game` is written in capitals), accepting USA, Europe and Japan in CHD or BIN/CUE.
+  - **Product code:** the disc header's product field (`MK-81070` USA, `T-14302G` Japan; `GAME_VERSIONS[].product`, read from each disc's header).
+  - **Picture:** the Battle Game bomb pattern (`launcher_bg.bmp`, 128x64), repeated to 256x192 (4:3). Without it, the launcher draws its tile.
+  - **prepare** (`sbpc --cli prepare <id> --status <file>`; an argument that isn't a version id keeps the old image path): it imports the extra characters first if the Flash SegaSaturn disc is there and they aren't imported yet, then builds (`launcher_build`) unless the build is current.
+  - **play:** `play_run`.
+  - **The extra button:** "Import extra characters" while that disc is there and they aren't imported yet. It runs with the recompilation, in its child process.
+- **Scan cache** (`scan.c`, 2026-12-06): identifying a disc hashes its whole data track, a minute for a folder of CHDs, and the launcher scans at every start and whenever its window comes back. `<data>/scan_cache.txt` keeps each file's result, keyed by path, size and time; for a `.cue`, the key is its folder's summed size and latest time. A file is identified again only when its key changes. An unchanged folder now scans in under a second.
+- **`overlay.json`'s `launcher` section:** console "Sega Saturn", title "Saturn Bomberman"; facts Product code, Format, Version, Region and Native code.
+- **The window:** `win_open_canvas` (`play_window.c`) opens the launcher's own window and renderer. In the game, `play.c` still owns them. F11 uses the overlay's Window mode row (`video_fullscreen`).
+- **Tests:** the template's `test_launcher`, unchanged (cartridges, actions, the mouse, the generic cartridge, drawing), next to `test_overlay` on the template's fixture.
+
 **Look:** green `#39F855` lines and uppercase text on black, from the owner's mockups. Text is Half Eighties, an 8x8 pixel font, converted to a bitmap table (`libs/half-eighties/half_eighties.h`) by `program/scripts/font_to_c.py` and drawn as a tinted glyph strip. Canvas 800x533; the window opens at that size and resizing letterboxes it. Header, games-folder bar, list | details, key-box footer (Enter / F5 / F2 / Esc, or the pad's buttons once a pad is used). The overlay shares the look (`ui_font.c`).
 - **List:** the selected row in a green bar; READY on built games, which are listed first.
 - **Details:** FORMAT (DISC for a cue sheet, CHD for a `.chd`), region, product, version, tracks, then a badge: SUPPORTED, RECOMPILED / READY TO PLAY, or NOT SUPPORTED in the same badge on red `#F83939` (Enter on it says why, in the notice line). Notices (a failed build, an unreadable folder) show at the bottom of the panel.
@@ -251,7 +264,7 @@ While the stamp matches, the button reads **Play** and the game starts at once f
 - **Windows:** MSVC Release with the C runtime linked in (`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`, so no Visual C++ runtime is needed), tests, then `program/scripts/package_windows.py` makes `SBPC-<version>-windows-x64.zip` (data in `%APPDATA%\SBPC`) and `SBPC-<version>-windows-x64-portable.zip` (adds `portable.txt`). README texts and `portable.txt` live in `program/packaging/windows` (version and TinyCC commit filled in). A start-up check runs on each zip.
 - **Linux:** `SBPC-<version>-linux-x86_64.AppImage` and `SBPC-<version>-linux-x86_64.tar.gz` (the same folder under one top folder), built on Ubuntu 22.04 (glibc 2.35+). SDL is static and loads X11, Wayland and audio at run time, so neither carries libraries; they hold `AppRun` (a link to `usr/bin/sbpc`), `sbpc`, `sbpc-tcc`, `tcc/`, the licences, a desktop file, the icon and `recomplauncher.json`. Linux has no separate `sbpc-cli`: `sbpc` takes `--cli` itself. Start-up checks run on the AppImage, on it unpacked the way RecompLauncher runs it (`APPIMAGE` unset, from another folder, `--data`), and on the tarball.
 - **Publish:** `SHA256SUMS.txt`, and everything attached to the release. If the release doesn't exist yet it's created: a full release for a plain version tag (`v0.1.0`), a pre-release for a tag with a suffix (`v0.2.0-rc1`).
-- Every download carries `program/packaging/recomplauncher.json` at its top (see RecompLauncher below), the licences of the bundled parts (SDL3 zlib, TinyCC LGPL 2.1 with its exact source commit, Half Eighties OFL) and the not-affiliated notice.
+- Every download carries `program/packaging/recomplauncher.json` at its top (see RecompLauncher below), the licences of the bundled parts (SDL3 zlib, TinyCC LGPL 2.1 with its exact source commit, the fonts' OFL, Kenney's CC0) and the not-affiliated notice.
 
 **Targets:** x86-64 Windows and Linux. ARM64 Linux is best effort. No telemetry, no network access and no self-update.
 

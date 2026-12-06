@@ -12,10 +12,10 @@ WHAT YOU NEED
 
 HOW TO PLAY
 1. Unzip this folder anywhere.
-2. Put your disc image next to sbpc.exe (subfolders are fine), or start sbpc.exe and press
-   F2 to choose the folder where your games are.
-3. Pick the game and press Enter. The first time, SBPC recompiles it (a minute or so),
-   then the game starts. After that it starts at once.
+2. Put your disc image next to sbpc.exe (subfolders are fine). If sbpc.exe finds none,
+   Open games folder opens the folder it reads.
+3. Select your version and press Recompile (a minute or so) the first time, then Play.
+   After that it starts at once.
 4. In the game, F1 opens the menu (video, audio, controls, quit).
 
 COLOUR SWAPS
@@ -25,7 +25,7 @@ the cursor. White Bomber's last set is the Master Game's Bomberman.
 EXTRA CHARACTERS: ZIRIA AND PRETTY BOMBER
 Two Battle Game characters cut before the game's release survive on a 1996 magazine demo
 disc, "Flash SegaSaturn - Ochikazuki-hen" (Japan). If you own it, put its dump with your
-games, pick it in the launcher and press Enter (Import extra assets). Every version of
+games, select your version in the launcher and press Import extra characters. Every version of
 Saturn Bomberman then has Ziria and Pretty Bomber on its Battle Game character select,
 with Mecha, a robot Bomberman made for SBPC, in the last slot; F1 > Game switches them
 off and on.
@@ -47,8 +47,6 @@ WHAT'S IN THIS FOLDER
     TinyCC        GNU LGPL 2.1 (sbpc-tcc.exe). Its source is the TinyCC project at
                   https://github.com/TinyCC/tinycc, commit @TCC_COMMIT@,
                   also linked from the SBPC repository (libs/tinycc).
-    Half Eighties the launcher's pixel font, by Jayvee Enaguas (HarvettFox96), SIL Open Font
-                  License 1.1
 
 This is an early release: expect rough edges. Known gaps are listed in the repository
 (program/docs/DESIGN.md).

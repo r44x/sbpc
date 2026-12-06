@@ -64,6 +64,22 @@ int64_t fs_size(const char *path)
 #endif
 }
 
+int64_t fs_mtime(const char *path)
+{
+#ifdef _WIN32
+    wchar_t w[SBPC_PATH_MAX];
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!widen(path, w, SBPC_PATH_MAX) || !GetFileAttributesExW(w, GetFileExInfoStandard, &d))
+        return -1;
+    return (int64_t)((((uint64_t)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime) / 10000000u);
+#else
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return -1;
+    return (int64_t)st.st_mtime;
+#endif
+}
+
 bool fs_is_file(const char *path) { return fs_size(path) >= 0; }
 
 bool fs_is_dir(const char *path)

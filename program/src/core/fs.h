@@ -17,6 +17,7 @@
 FILE *fs_open(const char *path, const char *mode);
 bool fs_seek(FILE *f, int64_t offset);
 int64_t fs_size(const char *path);           /* -1 if missing */
+int64_t fs_mtime(const char *path);          /* last written, in seconds (any epoch); -1 if missing */
 bool fs_is_file(const char *path);
 bool fs_is_dir(const char *path);
 bool fs_mkdirs(const char *path);             /* like mkdir -p */

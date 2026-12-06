@@ -12,12 +12,14 @@ enum { OV_TAB_VIDEO, OV_TAB_AUDIO, OV_TAB_CONTROLS, OV_TAB_GAME, OV_TAB_SAVES, O
        OV_TABS };
 
 enum { OVR_TOGGLE, OVR_SEGMENTED, OVR_DROPDOWN, OVR_SLIDER, OVR_BINDING, OVR_ACTION, OVR_INFO, OVR_SEPARATOR,
-       OVR_TYPES };
+       OVR_TEXT, OVR_TYPES };
 
 enum { OVS_NORMAL, OVS_PRIMARY, OVS_DANGER };                         /* action button styles */
 enum { OVI_TEXT, OVI_STATS, OVI_ABOUT };                              /* info row kinds */
 
 #define OV_MAX_PLAYERS 16
+#define OV_LNC_FACTS 6
+#define OV_LNC_ACTIONS 4
 
 typedef struct {
     char label[64];
@@ -27,6 +29,7 @@ typedef struct {
 typedef struct {
     int type, tab;
     char id[48];
+    char builtin[24];          /* the built-in row it starts from ("window_mode"), "" for the project's own */
     char label[96];
     char sub[192];             /* the grey second line */
     char sub_source[32];       /* or a runtime text for it ("save_folder") */
@@ -40,8 +43,10 @@ typedef struct {
     bool danger;               /* the label in red (Quit game) */
     ov_choice *choices;        /* segmented, dropdown, toggle (off, on) */
     int nchoices;
-    char source[32];           /* a dropdown's choices, or an info row's text, at runtime */
-    float min, max, step;      /* slider */
+    char source[32];           /* a dropdown's choices (its own choices when the host has none, and
+                                  for RecompLauncher), or an info row's text, at runtime */
+    float min, max, step;      /* slider; a text row's max is its length in bytes (32 by default) */
+    bool ascii;                /* text: printable ASCII only (a game font without the rest) */
     char unit[8];              /* slider read-out suffix ("%") */
     char key_def[64], pad_def[32];   /* binding defaults: "Space" / "W,S,A,D", "south" / "stick_l" */
     bool stick;                /* binding: four keys, a whole stick */
@@ -62,6 +67,14 @@ typedef struct {
     int max_players;
     bool per_player_prompts;
     char version[128], licences[512], disclaimer[1024];
+    /* the launcher section (docs/LAUNCHER.md): the facts a version's details show, and the overlay rows
+       (dropdown or segmented) offered next to Play, which share the overlay's settings */
+    char lnc_facts[OV_LNC_FACTS][24];
+    int lnc_nfacts;
+    char lnc_actions[OV_LNC_ACTIONS][48];
+    int lnc_nactions;
+    char lnc_console[48];      /* the console's name, on the launcher's drawn picture tiles */
+    char lnc_title[128];       /* the game's full title on the generic cartridge ("" : header.game) */
     ov_row *rows;              /* in tab order, then the order written */
     int nrows;
     int tab_first[OV_TABS], tab_count[OV_TABS];
@@ -75,11 +88,16 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
 void ov_def_free(ov_def *d);
 
 const ov_row *ov_def_row(const ov_def *d, int tab, int i);   /* the tab's i-th row */
+const ov_row *ov_def_find_id(const ov_def *d, const char *id);   /* a row by its id, or NULL */
+/* The Window mode row (builtin "window_mode"), whatever key and values the project keeps it under:
+   its first choice is windowed, its last full screen. NULL when the project has none. */
+const ov_row *ov_def_window_mode(const ov_def *d);
 /* The row behind a setting key (per-player keys "p<N>_..." too), or NULL. */
 const ov_row *ov_def_find_ini(const ov_def *d, const char *ini, int *player);
 
 /* Writes RecompLauncher's "settings" array for the definition (JSON text, indented by indent
-   spaces) into out. Rows with launcher: false, per-player rows and runtime lists are left out. */
+   spaces) into out. Rows with launcher: false, per-player rows, text rows and runtime lists without
+   choices of their own are left out. */
 bool ov_def_manifest_settings(const ov_def *d, char *out, size_t cap, int indent);
 
 #endif

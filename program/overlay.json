@@ -3,9 +3,10 @@
   "players": {"max": 10, "per_player_prompts": false},
   "about": {
     "version": "",
-    "licences": "SBPC (MIT), SDL3 (zlib), TinyCC (LGPL), Half Eighties, Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
+    "licences": "SBPC (MIT), SDL3 (zlib), TinyCC (LGPL), Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
     "disclaimer": "SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. Saturn Bomberman is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega."
   },
+  "launcher": {"console": "Sega Saturn", "title": "Saturn Bomberman", "facts": ["product_code", "format", "version", "region", "native_code"]},
   "tabs": {
     "video": [
       {"builtin": "window_mode", "id": "fullscreen", "ini": "video_fullscreen", "default": "0",

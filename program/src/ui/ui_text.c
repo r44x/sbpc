@@ -215,7 +215,7 @@ float ui_text_width(const ui_type *t, const char *s)
     return w > 0 && t->spacing > 0 ? w - t->spacing : w;
 }
 
-float ui_text_draw(canvas *c, const ui_type *t, float x, float top, const char *s, ui_color col)
+float ui_text(canvas *c, const ui_type *t, float x, float top, const char *s, ui_color col)
 {
     return run(c, t, x, baseline_of(t, top), s, col, 0);
 }
@@ -224,7 +224,7 @@ float ui_text_fit(canvas *c, const ui_type *t, float x, float top, float max_w, 
 {
     char buf[512];
     size_t n = strlen(s);
-    if (ui_text_width(t, s) <= max_w || n >= sizeof buf - 4) return ui_text_draw(c, t, x, top, s, col);
+    if (ui_text_width(t, s) <= max_w || n >= sizeof buf - 4) return ui_text(c, t, x, top, s, col);
     memcpy(buf, s, n + 1);
     while (n > 0) {
         n--;
@@ -232,7 +232,7 @@ float ui_text_fit(canvas *c, const ui_type *t, float x, float top, float max_w, 
         memcpy(buf + n, "\xE2\x80\xA6", 4);
         if (ui_text_width(t, buf) <= max_w) break;
     }
-    return ui_text_draw(c, t, x, top, buf, col);
+    return ui_text(c, t, x, top, buf, col);
 }
 
 int ui_text_wrap(canvas *c, const ui_type *t, float x, float top, float max_w, const char *s, ui_color col)
@@ -257,7 +257,7 @@ int ui_text_wrap(canvas *c, const ui_type *t, float x, float top, float max_w, c
         if (!best) best = len ? len : strlen(s) < sizeof line ? strlen(s) : sizeof line - 1;
         memcpy(line, s, best);
         line[best] = 0;
-        if (c) ui_text_draw(c, t, x, top + lh * (float)lines, line, col);
+        if (c) ui_text(c, t, x, top + lh * (float)lines, line, col);
         lines++;
         s += best;
         while (*s == ' ') s++;

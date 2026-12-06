@@ -41,6 +41,7 @@ static void attach_console(void) {}
  * with (RECOMPLAUNCHER_DATA, when set, reaches it through the environment). */
 static char relaunch_exe[SBPC_PATH_MAX];
 static const char *restart_args[12], *launcher_args[12];
+static bool relaunch_from_launcher;
 
 static void relaunch_lines(const char *argv0, bool portable, const char *data, const char *trace_arg, bool verbose,
                            const char *play)
@@ -66,6 +67,7 @@ static void relaunch_lines(const char *argv0, bool portable, const char *data, c
     for (int i = 0; i < n; i++) restart_args[i] = launcher_args[i];
     restart_args[n++] = "--play";
     restart_args[n++] = play;
+    if (relaunch_from_launcher) restart_args[n++] = "--from-launcher";   /* Restart keeps Back to Launcher */
     restart_args[n] = NULL;
 }
 #endif
@@ -90,6 +92,7 @@ int main(int argc, char **argv)
 {
     bool portable = false, cli = false, verbose = false;
     const char *traces = NULL, *play = NULL, *data = NULL, *trace_arg = NULL;
+    bool from_launcher = false;
     int cli_index = argc, rc;
 
     for (int i = 1; i < argc; i++) {
@@ -100,6 +103,7 @@ int main(int argc, char **argv)
         else if (strncmp(argv[i], "--trace=", 8) == 0) { traces = argv[i] + 8; trace_arg = argv[i]; }
         else if (strcmp(argv[i], "--cli") == 0) { cli = true; cli_index = i + 1; break; }
         else if (strcmp(argv[i], "--play") == 0 && i + 1 < argc) play = argv[++i];
+        else if (strcmp(argv[i], "--from-launcher") == 0) from_launcher = true;   /* our launcher started the game */
         else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             attach_console();
             usage();
@@ -112,10 +116,12 @@ int main(int argc, char **argv)
         }
     }
 
+    (void)from_launcher;   /* only the game window (SDL builds) uses it */
     (void)trace_arg;   /* only the game window's Restart uses it */
     if (cli || play)
         attach_console();
 
+    launcher_remember_argv(argc, argv);
     if (!paths_init(portable, data)) {
         fprintf(stderr, "could not create the data folder\n");
         return 1;
@@ -133,23 +139,18 @@ int main(int argc, char **argv)
         rc = launcher_cli(argc - cli_index, argv + cli_index);
     } else if (play) {
 #ifdef SBPC_HAVE_SDL
+        relaunch_from_launcher = from_launcher;
         relaunch_lines(argv[0], portable, data, trace_arg, verbose, play);
-        rc = play_run(play, restart_args, NULL);   /* not from our launcher: no Back to Launcher */
+        /* Back to Launcher only for a game our launcher started (not RecompLauncher's) */
+        rc = play_run(play, restart_args, from_launcher ? launcher_args : NULL);
 #else
         fprintf(stderr, "--play needs a build with SDL3\n");
         rc = 2;
 #endif
     } else {
 #ifdef SBPC_HAVE_SDL
-        /* launcher -> Build & Play -> game window. Quitting the game (F1 -> Quit game, or closing the
-         * window) ends SBPC; it doesn't reopen the launcher. */
-        char cue[SBPC_PATH_MAX] = "";
-        rc = launcher_gui(cue, sizeof cue);
-        if (rc == 0 && cue[0]) {
-            LOGI(SUB_CORE, "launching %s", cue);
-            relaunch_lines(argv[0], portable, data, trace_arg, verbose, cue);
-            rc = play_run(cue, restart_args, launcher_args);
-        }
+        /* the launcher; Play starts the game as a process of its own and the launcher quits */
+        rc = launcher_gui();
 #else
         printf("This build has no GUI (built without SDL3). Use: sbpc --cli help\n");
         rc = 2;

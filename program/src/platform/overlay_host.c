@@ -46,6 +46,8 @@ static struct {
     char stats[160];           /* the Saves tab's summary, read from disk only when it may have changed */
     bool stats_valid;
     char dlg_path[SBPC_PATH_MAX];
+    bool text_on;              /* SDL's text input is on (a text row is typed into) */
+    int raw_family;            /* the family of the controller used last (UIP_FAMILY_*), before the project's choice */
 } H;
 
 /* ---- devices ------------------------------------------------------------------------------- */
@@ -68,6 +70,13 @@ int ovh_pad_family_of_type(int type)
 static int pad_family(SDL_JoystickID id)
 {
     return ovh_pad_family_of_type((int)SDL_GetGamepadTypeForID(id));
+}
+
+/* The prompts the overlay shows for a controller: its own family, or the project's choice. */
+static int shown_family(SDL_JoystickID id)
+{
+    int f = H.raw_family = pad_family(id);
+    return H.cfg.project.pad_family ? H.cfg.project.pad_family(H.cfg.project.user, f) : f;
 }
 
 static void pad_value(SDL_JoystickID id, char *out, size_t cap)
@@ -266,7 +275,7 @@ static void SDLCALL dialog_done(void *user, const char *const *files, int filter
     SDL_UnlockMutex(H.mutex);
 }
 
-static const SDL_DialogFileFilter zip_filter[] = {{"Zip archive", "zip"}};
+static const SDL_DialogFileFilter zip_filter[] = {{"Zip archive", "zip"}, {"All files", "*"}};
 
 static void host_action(void *user, const char *action, int player)
 {
@@ -285,7 +294,8 @@ static void host_action(void *user, const char *action, int player)
     } else if (strcmp(action, "export_saves") == 0) {
         SDL_ShowSaveFileDialog(dialog_done, (void *)(intptr_t)DLG_EXPORT, win_sdl_window(), zip_filter, 1, NULL);
     } else if (strcmp(action, "import_saves") == 0) {
-        SDL_ShowOpenFileDialog(dialog_done, (void *)(intptr_t)DLG_IMPORT, win_sdl_window(), zip_filter, 1, NULL, false);
+        SDL_ShowOpenFileDialog(dialog_done, (void *)(intptr_t)DLG_IMPORT, win_sdl_window(), zip_filter,
+                               H.cfg.project.import_dir ? 2 : 1, NULL, false);
     } else if (strcmp(action, "reset_recompilation") == 0 && H.stamp[0]) {
         if (fs_is_file(H.stamp) && !fs_remove(H.stamp)) LOGW(SUB_LAUNCHER, "could not remove %s", H.stamp);
         else LOGI(SUB_LAUNCHER, "recompilation reset: the game recompiles at its next start");
@@ -296,9 +306,10 @@ static void host_action(void *user, const char *action, int player)
 
 static void host_apply(void *user, const char *key, const char *value)
 {
+    const ov_row *wm = ov_def_window_mode(&H.def);
     (void)user;
-    if (strcmp(key, "video_window") == 0) {
-        win_set_fullscreen(strcmp(value, "borderless") == 0);
+    if (wm && strcmp(key, wm->ini) == 0) {   /* its last choice is full screen */
+        win_set_fullscreen(strcmp(value, wm->choices[wm->nchoices - 1].value) == 0);
     } else if (strcmp(key, "video_resolution") == 0) {
         int w, h;
         if (sscanf(value, "%dx%d", &w, &h) == 2 && !win_fullscreen()) SDL_SetWindowSize(win_sdl_window(), w, h);
@@ -359,10 +370,12 @@ bool ovh_init(const ovh_config *cfg, char *err, size_t cap)
     overlay_init(&H.ov, &H.def, &host, &H.ini);
     H.mutex = SDL_CreateMutex();
     H.held_nav = H.stick_nav = -1;
+    H.raw_family = UIP_FAMILY_XBOX;
     H.ready = true;
     {
         /* what the window does is set from the start */
-        const char *keys[] = {"video_window", "video_vsync", "audio_volume"};
+        const ov_row *wm = ov_def_window_mode(&H.def);
+        const char *keys[] = {wm ? wm->ini : "video_window", "video_vsync", "audio_volume"};
         for (size_t i = 0; i < 3; i++)
             if (ov_def_find_ini(&H.def, keys[i], NULL)) host_apply(NULL, keys[i], overlay_value(&H.ov, keys[i]));
     }
@@ -480,6 +493,13 @@ static bool key_down(const SDL_KeyboardEvent *k)
         return false;
     }
     overlay_input_device(o, true, 0);
+    if (overlay_editing(o)) {
+        /* the text itself comes as SDL_EVENT_TEXT_INPUT */
+        if (k->scancode == SDL_SCANCODE_BACKSPACE) overlay_text_backspace(o);
+        else if (!k->repeat && (k->scancode == SDL_SCANCODE_RETURN || k->scancode == SDL_SCANCODE_KP_ENTER)) nav(OVN_OK);
+        else if (!k->repeat && k->scancode == SDL_SCANCODE_ESCAPE) nav(OVN_BACK);
+        return true;
+    }
     if (overlay_capturing(o)) {
         if (overlay_capturing(o) == 1 && !k->repeat && k->scancode != SDL_SCANCODE_F1)
             overlay_capture(o, SDL_GetScancodeName(k->scancode));
@@ -517,7 +537,7 @@ static bool pad_button(const SDL_GamepadButtonEvent *b)
     combo = b->down && H.l3 && H.r3 &&
             (b->button == SDL_GAMEPAD_BUTTON_LEFT_STICK || b->button == SDL_GAMEPAD_BUTTON_RIGHT_STICK);
     if (!o->open) {
-        if (combo) { ovh_open(); overlay_input_device(o, false, pad_family(b->which)); return true; }
+        if (combo) { ovh_open(); overlay_input_device(o, false, shown_family(b->which)); return true; }
         return false;
     }
     if (!b->down) {
@@ -526,7 +546,7 @@ static bool pad_button(const SDL_GamepadButtonEvent *b)
         if (n >= 0 && n == H.held_nav) H.held_nav = -1;
         return false;   /* releases always reach the game's input, so nothing stays held */
     }
-    overlay_input_device(o, false, pad_family(b->which));
+    overlay_input_device(o, false, shown_family(b->which));
     if (overlay_capturing(o)) {
         const char *name = pad_button_name(b->button);
         if (overlay_capturing(o) == 2 && name) overlay_capture(o, name);
@@ -574,7 +594,7 @@ static bool pad_axis(const SDL_GamepadAxisEvent *a)
         bool mine = H.stick_nav >= 0 && ((x && (H.stick_nav == OVN_LEFT || H.stick_nav == OVN_RIGHT)) ||
                                          (!x && (H.stick_nav == OVN_UP || H.stick_nav == OVN_DOWN)));
         if (dir >= 0 && dir != H.stick_nav) {
-            overlay_input_device(o, false, pad_family(a->which));
+            overlay_input_device(o, false, shown_family(a->which));
             H.stick_nav = dir;
             hold(dir);
         } else if (mine && v < STICK_OFF && v > -STICK_OFF) {
@@ -608,6 +628,10 @@ bool ovh_event(void *sdl_event)
         return key_down(&e->key);
     case SDL_EVENT_KEY_UP:
         return false;
+    case SDL_EVENT_TEXT_INPUT:
+        if (!o->open) return false;
+        overlay_text(o, e->text.text);
+        return true;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
         return pad_button(&e->gbutton);
@@ -667,6 +691,36 @@ static bool remove_tree_cb(const char *name, bool is_dir, void *user)
     return true;
 }
 
+static bool copy_tree(const char *from, const char *to);
+
+typedef struct { const char *from, *to; bool ok; } copy_job;
+
+static bool copy_tree_cb(const char *name, bool is_dir, void *user)
+{
+    copy_job *j = user;
+    char a[SBPC_PATH_MAX], b[SBPC_PATH_MAX];
+    if (!fs_join(a, j->from, name) || !fs_join(b, j->to, name)) return j->ok = false;
+    if (is_dir) {
+        j->ok = copy_tree(a, b);
+    } else {
+        FILE *in = fs_open(a, "rb"), *out = in ? fs_open(b, "wb") : NULL;
+        char buf[65536];
+        size_t n;
+        j->ok = in && out;
+        while (j->ok && (n = fread(buf, 1, sizeof buf, in)) > 0) j->ok = fwrite(buf, 1, n, out) == n;
+        if (in) fclose(in);
+        if (out && fclose(out) != 0) j->ok = false;
+    }
+    return j->ok;
+}
+
+static bool copy_tree(const char *from, const char *to)
+{
+    copy_job j = {from, to, true};
+    if (!fs_mkdirs(to) || !fs_list_dir(from, copy_tree_cb, &j)) return false;
+    return j.ok;
+}
+
 static void date_suffix(char *out, size_t cap)
 {
     SDL_Time now;
@@ -677,13 +731,23 @@ static void date_suffix(char *out, size_t cap)
         snprintf(out, cap, "backup");
 }
 
-/* The archive goes to a fresh folder first: the saves are only swapped once it extracted whole. */
+/* The archive (or folder) goes to a fresh folder first: the saves are only swapped once it is whole. */
 static void import_saves(const char *zip)
 {
-    char tmp[SBPC_PATH_MAX + 16], bak[SBPC_PATH_MAX + 32], date[32], err[256];
+    char tmp[SBPC_PATH_MAX + 16], bak[SBPC_PATH_MAX + 32], date[32], err[256], dir[SBPC_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.import", H.save_dir);
     if (fs_is_dir(tmp)) remove_tree(tmp);
-    if (!zip_extract(zip, tmp, err, sizeof err)) {
+    if (!fs_has_ext(zip, ".zip") && H.cfg.project.import_dir) {
+        if (!H.cfg.project.import_dir(H.cfg.project.user, zip, dir, sizeof dir)) {
+            LOGE(SUB_LAUNCHER, "import saves: %s is neither a .zip nor in an exported saves folder", zip);
+            return;
+        }
+        if (!copy_tree(dir, tmp)) {
+            LOGE(SUB_LAUNCHER, "import saves: could not copy %s", dir);
+            remove_tree(tmp);
+            return;
+        }
+    } else if (!zip_extract(zip, tmp, err, sizeof err)) {
         LOGE(SUB_LAUNCHER, "import saves: %s", err);
         remove_tree(tmp);
         return;
@@ -738,25 +802,34 @@ void ovh_tick(void)
         H.next_repeat = now + REPEAT_RATE;
     }
     dialog_results();
+    if (H.cfg.project.pad_family) {
+        /* the project's choice shows from the start, and follows its setting (before a
+           controller is touched, and while the keyboard is used) */
+        int f = H.cfg.project.pad_family(H.cfg.project.user, H.raw_family);
+        if (f > UIP_FAMILY_KEYBOARD && f < UIP_FAMILIES && f != H.ov.pad_family) {
+            H.ov.pad_family = f;
+            if (H.ov.family != UIP_FAMILY_KEYBOARD) H.ov.family = f;
+            H.ov.dirty = true;
+        }
+    }
+    if (overlay_editing(&H.ov) != H.text_on && win_sdl_window()) {
+        /* the system's text input (and its IME) only while a text row is typed into */
+        H.text_on = overlay_editing(&H.ov);
+        if (H.text_on) SDL_StartTextInput(win_sdl_window());
+        else SDL_StopTextInput(win_sdl_window());
+    }
     if (H.ov.save) ovh_save();
 }
 
-void ovh_present(const uint8_t *game_rgba, int w, int h, bool smooth)
+bool ovh_compose(int pw, int ph, ovh_layer *out)
 {
-    int pw = 0, ph = 0;
-    win_frame f;
-    if (!H.ready) return;
-    memset(&f, 0, sizeof f);
-    f.rgba = game_rgba;
-    f.w = w;
-    f.h = h;
-    f.smooth = smooth;
-    win_pixel_size(&pw, &ph);
+    memset(out, 0, sizeof *out);
+    if (!H.ready) return false;
     if (H.ov.open && pw > 0 && ph > 0) {
         ov_layer at;
         overlay_layer(&H.ov, pw, ph, &at);
         if (at.x != H.at.x || at.y != H.at.y || at.w != H.layer.w || at.h != H.layer.h || !H.layer.px) {
-            if (!canvas_resize(&H.layer, at.w, at.h)) { win_present_frame(&f); return; }
+            if (!canvas_resize(&H.layer, at.w, at.h)) return false;
             H.layer_valid = false;
         }
         H.at = at;
@@ -765,18 +838,20 @@ void ovh_present(const uint8_t *game_rgba, int w, int h, bool smooth)
             canvas_clear(&H.layer, ui_rgba(0, 0, 0, 0));
             overlay_draw_layer(&H.ov, &H.layer, pw, ph, at.x, at.y);
             H.layer_valid = true;
-            f.layer_changed = true;
+            out->changed = true;
         }
-        f.dim_r = at.dim_r;
-        f.dim_g = at.dim_g;
-        f.dim_b = at.dim_b;
-        f.dim_a = at.dim_a;
-        f.layer = H.layer.px;
-        f.lx = at.x;
-        f.ly = at.y;
-        f.lw = at.w;
-        f.lh = at.h;
-    } else if (H.layer.px) {
+        out->layer = H.layer.px;
+        out->x = at.x;
+        out->y = at.y;
+        out->w = at.w;
+        out->h = at.h;
+        out->dim_r = at.dim_r;
+        out->dim_g = at.dim_g;
+        out->dim_b = at.dim_b;
+        out->dim_a = at.dim_a;
+        return true;
+    }
+    if (H.layer.px) {
         /* closed: nothing of the overlay is kept while the game runs (the game may save meanwhile) */
         H.stats_valid = false;
         canvas_free(&H.layer);
@@ -784,5 +859,5 @@ void ovh_present(const uint8_t *game_rgba, int w, int h, bool smooth)
         ui_text_flush();
         uip_flush();
     }
-    win_present_frame(&f);
+    return false;
 }

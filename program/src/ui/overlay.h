@@ -96,11 +96,17 @@ typedef struct {
     uint64_t rb_start;
     char rb_keys[4][32];     /* a stick's four keys, collected one by one */
 
+    bool editing;            /* a text row is being typed into */
+    int ed_vis;
+    char ed_buf[96];
+
     int family;              /* the prompts shown (UIP_FAMILY_*) */
     int pad_family;          /* the last controller's own family */
 
     float mx, my;
     bool mdown;
+    int hover_kind, hover_a; /* what the mouse is over (a HIT_*, -1 nothing): a brighter background, never the ring */
+    bool ring;               /* the focus ring shown: after a key or a pad, never after a click */
     int drag_vis;            /* a slider being dragged, -1 if none */
     float drag_x, drag_w;    /* its rail */
 
@@ -129,6 +135,13 @@ void overlay_input_device(overlay *o, bool keyboard, int pad_family);
    or a pad input ("south", "stick_l_up"). Inputs of the other kind are ignored. */
 int overlay_capturing(const overlay *o);   /* 0 none, 1 keys and mouse, 2 pad */
 void overlay_capture(overlay *o, const char *name);
+
+/* While a text row is typed into (overlay_editing): the host turns on the system's text input, passes
+   what is typed (UTF-8) and Backspace here, and Enter / Esc (or A / B) as OVN_OK / OVN_BACK, which keep
+   or drop the new text. */
+bool overlay_editing(const overlay *o);
+void overlay_text(overlay *o, const char *utf8);
+void overlay_text_backspace(overlay *o);
 
 void overlay_mouse_move(overlay *o, float x, float y);
 void overlay_mouse_button(overlay *o, float x, float y, bool down);

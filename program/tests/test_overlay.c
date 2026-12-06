@@ -188,7 +188,7 @@ static void test_values(void)
 
     /* closing with changes asks first; Cancel is focused and Esc cancels */
     overlay_nav(&o, OVN_BACK);
-    CHECK(o.dlg == OVD_DISCARD && o.dlg_focus == 0 && o.open);
+    CHECK(o.dlg == OVD_DISCARD && o.dlg_focus == 0 && o.open && o.ring);
     overlay_nav(&o, OVN_OK);
     CHECK(o.dlg == OVD_NONE && o.open && o.npending == 2);
     overlay_nav(&o, OVN_BACK);
@@ -545,6 +545,18 @@ static void test_drawing(void)
     overlay_draw(&o, &cv);
     click(&o, HIT_SEGMENT, visible_index(&o, "invert_camera"));
     CHECK_STR(overlay_value(&o, "game_invert_camera"), "off");
+    CHECK(!o.ring);   /* a click hides the focus ring */
+    overlay_draw(&o, &cv);
+    /* hover brightens a row and never moves the focus (the ring) */
+    {
+        int f = o.focus;
+        for (int k = 0; k < o.nhits; k++)
+            if (o.hits[k].kind == HIT_ROW && o.hits[k].a != f && ov_vis_focusable(&o, o.hits[k].a)) {
+                overlay_mouse_move(&o, o.hits[k].x + 2, o.hits[k].y + 2);
+                CHECK(o.focus == f && ov_hovered(&o, HIT_ROW, o.hits[k].a));
+                break;
+            }
+    }
     {
         int i = visible_index(&o, "invert_camera");
         for (int k = o.nhits - 1; k >= 0; k--)
@@ -556,7 +568,9 @@ static void test_drawing(void)
     }
     overlay_draw(&o, &cv);
     click(&o, HIT_CLOSE, 0);
-    CHECK(o.dlg == OVD_DISCARD);   /* a change waits */
+    CHECK(o.dlg == OVD_DISCARD && !o.ring);   /* a change waits; a click opened it: no ring */
+    overlay_nav(&o, OVN_RIGHT);
+    CHECK(o.ring && o.dlg_focus == 0);   /* the first arrow shows it, on Cancel */
     overlay_draw(&o, &cv);
     click(&o, HIT_DIALOG_BUTTON, 1);
     CHECK(!o.open);
@@ -567,9 +581,93 @@ static void test_drawing(void)
     config_free(&c);
 }
 
+/* A text row (typing, Backspace by whole characters, ASCII only, Enter keeps, Esc drops, empty is
+   the default) and a dropdown with both a runtime list and choices of its own (the list in the
+   overlay, its own choices when the host has none and in RecompLauncher's settings). */
+static int t_rates(void *user, const char *source, int player, ov_choice *out, int cap)
+{
+    (void)user;
+    (void)player;
+    (void)cap;
+    if (strcmp(source, "rates") != 0) return 0;
+    snprintf(out[0].label, sizeof out[0].label, "Original (30 FPS)");
+    snprintf(out[0].value, sizeof out[0].value, "0");
+    snprintf(out[1].label, sizeof out[1].label, "60 FPS");
+    snprintf(out[1].value, sizeof out[1].value, "60");
+    return 2;
+}
+
+static void test_text_rows(void)
+{
+    static const char json[] =
+        "{\"header\": {\"title\": \"T\"}, \"tabs\": {\"game\": ["
+        " {\"type\": \"text\", \"id\": \"name\", \"label\": \"Player name\", \"ini\": \"player_name\","
+        "  \"default\": \"Player\", \"max\": 8, \"ascii\": true},"
+        " {\"type\": \"dropdown\", \"id\": \"rate\", \"label\": \"Frame rate\", \"ini\": \"rate\", \"default\": \"0\","
+        "  \"source\": \"rates\", \"choices\": [{\"label\": \"Original\", \"value\": \"0\"}, {\"label\": \"120 FPS\", \"value\": \"120\"}]}]}}";
+    ov_def d;
+    config c;
+    overlay o;
+    ov_host h;
+    ov_choice ch[OV_MAX_LIST];
+    char err[256], out[4096], label[96];
+    CHECK(ov_def_load(&d, json, sizeof json - 1, err, sizeof err));
+    CHECK(d.rows[0].type == OVR_TEXT && d.rows[0].ascii && (int)d.rows[0].max == 8 && !d.rows[0].launcher);
+    CHECK(ov_def_manifest_settings(&d, out, sizeof out, 0));
+    CHECK(strstr(out, "player_name") == NULL && strstr(out, "{\"label\": \"120 FPS\", \"set\": {\"rate\": \"120\"}}") != NULL);
+
+    memset(&h, 0, sizeof h);
+    config_init(&c);
+    overlay_init(&o, &d, &h, &c);
+    overlay_open(&o);
+    CHECK(ov_row_choices(&o, &d.rows[1], 0, ch, OV_MAX_LIST) == 2 && strcmp(ch[1].value, "120") == 0);   /* no host list */
+    h.list = t_rates;
+    overlay_init(&o, &d, &h, &c);
+    overlay_open(&o);
+    CHECK(ov_row_choices(&o, &d.rows[1], 0, ch, OV_MAX_LIST) == 2 && strcmp(ch[1].value, "60") == 0);
+    ov_row_value_label(&o, &d.rows[1], 0, label, sizeof label);
+    CHECK_STR(label, "Original (30 FPS)");
+
+    CHECK(strcmp(focused(&o)->id, "name") == 0 && !overlay_editing(&o));
+    overlay_nav(&o, OVN_OK);
+    CHECK(overlay_editing(&o) && strcmp(o.ed_buf, "Player") == 0);
+    for (int i = 0; i < 6; i++) overlay_text_backspace(&o);
+    overlay_text(&o, "Abé" "cdefghij");   /* the accented letter isn't ASCII; 8 bytes at most */
+    CHECK_STR(o.ed_buf, "Abcdefgh");
+    overlay_nav(&o, OVN_DOWN);                  /* ignored while typing */
+    CHECK(overlay_editing(&o));
+    overlay_nav(&o, OVN_BACK);                  /* Esc drops it */
+    CHECK(!overlay_editing(&o) && strcmp(overlay_value(&o, "player_name"), "Player") == 0);
+    overlay_nav(&o, OVN_OK);
+    overlay_text_backspace(&o);
+    overlay_text(&o, "s");
+    overlay_nav(&o, OVN_OK);                    /* Enter keeps it, waiting for Apply */
+    CHECK(!overlay_editing(&o) && strcmp(overlay_value(&o, "player_name"), "Playes") == 0 && o.npending == 1);
+    overlay_nav(&o, OVN_OK);
+    while (o.ed_buf[0]) overlay_text_backspace(&o);
+    overlay_nav(&o, OVN_OK);                    /* empty: the default again, nothing pending */
+    CHECK(strcmp(overlay_value(&o, "player_name"), "Player") == 0 && o.npending == 0);
+
+    /* UTF-8 rows keep whole characters */
+    d.rows[0].ascii = false;
+    overlay_nav(&o, OVN_OK);
+    overlay_text(&o, "é");
+    CHECK_STR(o.ed_buf, "Playeré");
+    overlay_text(&o, "é");               /* would pass 8 bytes */
+    CHECK_STR(o.ed_buf, "Playeré");
+    overlay_text_backspace(&o);
+    CHECK_STR(o.ed_buf, "Player");
+    overlay_close(&o);
+    CHECK(!overlay_editing(&o));
+    overlay_free(&o);
+    config_free(&c);
+    ov_def_free(&d);
+}
+
 int main(void)
 {
     test_definition();
+    test_text_rows();
     test_values();
     test_bindings();
     test_players();

@@ -34,8 +34,7 @@ static inline ui_type ui_type_of(int font, float size, float line)
 float ui_text_width(const ui_type *t, const char *s);
 /* Draws one line. top is the top of the line box (the design's text frame), as tall as
    size * line; the glyphs sit in it the way the design tool places them. Returns the width. */
-/* SBPC: ui_text in the template; the launcher's ui_font.c has a ui_text of its own */
-float ui_text_draw(canvas *c, const ui_type *t, float x, float top, const char *s, ui_color col);
+float ui_text(canvas *c, const ui_type *t, float x, float top, const char *s, ui_color col);
 /* The same, cut with an ellipsis to fit max_w. */
 float ui_text_fit(canvas *c, const ui_type *t, float x, float top, float max_w, const char *s, ui_color col);
 /* Word-wrapped to max_w; returns the number of lines (draws nothing when c is NULL). */
