@@ -37,137 +37,36 @@
     }
   ],
   "settings": [
-    {
-      "id": "fullscreen",
-      "label": "Full Screen",
-      "group": "Video",
-      "choices": [
-        { "label": "Off", "set": { "video_fullscreen": "0" } },
-        { "label": "On", "set": { "video_fullscreen": "1" } }
-      ],
-      "defaults": { "video_fullscreen": "0" }
-    },
-    {
-      "id": "scale",
-      "label": "Scaling",
-      "group": "Video",
-      "help": "How the Saturn's picture is enlarged. Sharp keeps hard pixels; Sharp bilinear keeps them even at any size.",
-      "choices": [
-        { "label": "Sharp", "set": { "video_scale": "0" } },
-        { "label": "Smooth", "set": { "video_scale": "1" } },
-        { "label": "Integer", "set": { "video_scale": "2" } },
-        { "label": "Stretch", "set": { "video_scale": "3" } },
-        { "label": "Sharp bilinear", "set": { "video_scale": "4" } }
-      ],
-      "defaults": { "video_scale": "0" }
-    },
-    {
-      "id": "widescreen",
-      "label": "Widescreen (16:9)",
-      "group": "Video",
-      "help": "Experimental: shows more of the stage at the sides. Off is the console's own 4:3 picture.",
-      "choices": [
-        { "label": "Off", "set": { "video_widescreen": "0" } },
-        { "label": "On", "set": { "video_widescreen": "1" } }
-      ],
-      "defaults": { "video_widescreen": "0" }
-    },
-    {
-      "id": "framerate",
-      "label": "Frame Rate",
-      "group": "Video",
-      "help": "Only changes the European disc, which runs at 50 Hz: 60 Hz (the default) makes it smooth and plays it at the speed it was made for; Original keeps the console's own 50 Hz. The other versions always run at 60 Hz.",
-      "choices": [
-        { "label": "60 Hz", "set": { "video_framerate": "1" } },
-        { "label": "Original (50 Hz)", "set": { "video_framerate": "0" } }
-      ],
-      "defaults": { "video_framerate": "1" }
-    },
-    {
-      "id": "vsync",
-      "label": "V-Sync",
-      "group": "Video",
-      "choices": [
-        { "label": "On", "set": { "video_vsync": "1" } },
-        { "label": "Off", "set": { "video_vsync": "0" } }
-      ],
-      "defaults": { "video_vsync": "1" }
-    },
-    {
-      "id": "master",
-      "label": "Volume",
-      "group": "Audio",
-      "slider": { "key": "audio_master", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
-      "defaults": { "audio_master": "100" }
-    },
-    {
-      "id": "music",
-      "label": "Music",
-      "group": "Audio",
-      "slider": { "key": "audio_music", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
-      "defaults": { "audio_music": "100" }
-    },
-    {
-      "id": "sfx",
-      "label": "Sound Effects",
-      "group": "Audio",
-      "slider": { "key": "audio_sfx", "min": 0, "max": 100, "step": 5, "format": "%.0f" },
-      "defaults": { "audio_sfx": "100" }
-    },
-    {
-      "id": "ports",
-      "label": "Controller Ports",
-      "group": "Controls",
-      "help": "Auto plugs in multitaps as more controllers connect. Players 9 and 10 need two multitaps and the game's Wide stage.",
-      "choices": [
-        { "label": "Auto", "set": { "input_ports": "0" } },
-        { "label": "Direct", "set": { "input_ports": "1" } },
-        { "label": "Multitap 1", "set": { "input_ports": "2" } },
-        { "label": "Multitap 2", "set": { "input_ports": "3" } },
-        { "label": "Two multitaps", "set": { "input_ports": "4" } }
-      ],
-      "defaults": { "input_ports": "0" }
-    },
-    {
-      "id": "extras",
-      "label": "Extra Characters",
-      "group": "Game",
-      "help": "Battle Game: adds Mecha, a robot Bomberman made for SBPC, and unlocks Manto and Yuna; with the Flash SegaSaturn disc picked at setup, also Ziria and Pretty Bomber. Off is the game as it shipped.",
-      "choices": [
-        { "label": "Off", "set": { "game_extras": "0" } },
-        { "label": "On", "set": { "game_extras": "1" } }
-      ],
-      "defaults": { "game_extras": "0" }
-    },
-    {
-      "id": "keys",
-      "label": "Keyboard",
-      "group": "Controls",
-      "help": "Player 1's keys. F1 opens the in-game menu, where gamepads can be rebound too.",
-      "bindings": {
-        "max": 1,
-        "actions": [
-          { "label": "Up", "key": "key_up" },
-          { "label": "Down", "key": "key_down" },
-          { "label": "Left", "key": "key_left" },
-          { "label": "Right", "key": "key_right" },
-          { "label": "A", "key": "key_a" },
-          { "label": "B", "key": "key_b" },
-          { "label": "C", "key": "key_c" },
-          { "label": "X", "key": "key_x" },
-          { "label": "Y", "key": "key_y" },
-          { "label": "Z", "key": "key_z" },
-          { "label": "L", "key": "key_l" },
-          { "label": "R", "key": "key_r" },
-          { "label": "Start", "key": "key_start" }
-        ]
-      },
-      "defaults": {
-        "key_up": "W", "key_down": "S", "key_left": "A", "key_right": "D",
-        "key_a": "H", "key_b": "J", "key_c": "K", "key_x": "Y", "key_y": "U", "key_z": "I",
-        "key_l": "6", "key_r": "8", "key_start": "Return"
-      }
-    }
+    {"id": "fullscreen", "label": "Window mode", "group": "Video", "help": "Windowed, or borderless full screen. F11 switches it in the game window.",
+     "choices": [{"label": "Windowed", "set": {"video_fullscreen": "0"}}, {"label": "Borderless", "set": {"video_fullscreen": "1"}}],
+     "defaults": {"video_fullscreen": "0"}},
+    {"id": "scale", "label": "Scaling", "group": "Video", "help": "How the Saturn's picture is enlarged. Sharp keeps hard pixels; Sharp bilinear keeps them even at any size.",
+     "choices": [{"label": "Sharp", "set": {"video_scale": "0"}}, {"label": "Smooth", "set": {"video_scale": "1"}}, {"label": "Integer", "set": {"video_scale": "2"}}, {"label": "Stretch", "set": {"video_scale": "3"}}, {"label": "Sharp bilinear", "set": {"video_scale": "4"}}],
+     "defaults": {"video_scale": "0"}},
+    {"id": "widescreen", "label": "Widescreen (16:9)", "group": "Video", "help": "Experimental: shows more of the stage at the sides. Off is the console's own 4:3 picture.",
+     "choices": [{"label": "Off", "set": {"video_widescreen": "0"}}, {"label": "On", "set": {"video_widescreen": "1"}}],
+     "defaults": {"video_widescreen": "0"}},
+    {"id": "framerate", "label": "Frame rate", "group": "Video", "help": "Only changes the European disc, which runs at 50 Hz: 60 Hz (the default) makes it smooth and plays it at the speed it was made for; Original keeps the console's own 50 Hz. The other versions always run at 60 Hz.",
+     "choices": [{"label": "60 Hz", "set": {"video_framerate": "1"}}, {"label": "Original (50 Hz)", "set": {"video_framerate": "0"}}],
+     "defaults": {"video_framerate": "1"}},
+    {"id": "vsync", "label": "V-Sync", "group": "Video",
+     "choices": [{"label": "Off", "set": {"video_vsync": "0"}}, {"label": "On", "set": {"video_vsync": "1"}}],
+     "defaults": {"video_vsync": "1"}},
+    {"id": "master", "label": "Volume", "group": "Audio", "slider": {"key": "audio_master", "min": 0, "max": 100, "step": 5, "format": "%g%"},
+     "defaults": {"audio_master": "100"}},
+    {"id": "music", "label": "Music", "group": "Audio", "slider": {"key": "audio_music", "min": 0, "max": 100, "step": 5, "format": "%g%"},
+     "defaults": {"audio_music": "100"}},
+    {"id": "sfx", "label": "Sound effects", "group": "Audio", "slider": {"key": "audio_sfx", "min": 0, "max": 100, "step": 5, "format": "%g%"},
+     "defaults": {"audio_sfx": "100"}},
+    {"id": "ports", "label": "Controller ports", "group": "Controls", "help": "Auto plugs in multitaps as more controllers connect. Players 9 and 10 need two multitaps and the game's Wide stage.",
+     "choices": [{"label": "Auto", "set": {"input_ports": "0"}}, {"label": "Direct", "set": {"input_ports": "1"}}, {"label": "Multitap 1", "set": {"input_ports": "2"}}, {"label": "Multitap 2", "set": {"input_ports": "3"}}, {"label": "Two multitaps", "set": {"input_ports": "4"}}],
+     "defaults": {"input_ports": "0"}},
+    {"id": "extras", "label": "Extra characters", "group": "Game", "help": "Battle Game: adds Mecha, a robot Bomberman made for SBPC, and unlocks Manto and Yuna; with the Flash SegaSaturn disc picked at setup, also Ziria and Pretty Bomber. Off is the game as it shipped.",
+     "choices": [{"label": "Off", "set": {"game_extras": "0"}}, {"label": "On", "set": {"game_extras": "1"}}],
+     "defaults": {"game_extras": "0"}},
+    {"id": "keys", "label": "Keyboard", "group": "Controls", "help": "Player 1's keys. F1 opens the in-game menu, where controllers can be rebound too.",
+     "bindings": {"max": 1, "actions": [{"label": "Up", "key": "p1_key_up"}, {"label": "Down", "key": "p1_key_down"}, {"label": "Left", "key": "p1_key_left"}, {"label": "Right", "key": "p1_key_right"}, {"label": "A", "key": "p1_key_a"}, {"label": "B", "key": "p1_key_b"}, {"label": "C", "key": "p1_key_c"}, {"label": "X", "key": "p1_key_x"}, {"label": "Y", "key": "p1_key_y"}, {"label": "Z", "key": "p1_key_z"}, {"label": "L", "key": "p1_key_l"}, {"label": "R", "key": "p1_key_r"}, {"label": "Start", "key": "p1_key_start"}]},
+     "defaults": {"p1_key_up": "W", "p1_key_down": "S", "p1_key_left": "A", "p1_key_right": "D", "p1_key_a": "H", "p1_key_b": "J", "p1_key_c": "K", "p1_key_x": "Y", "p1_key_y": "U", "p1_key_z": "I", "p1_key_l": "6", "p1_key_r": "8", "p1_key_start": "Return"}}
   ],
   "saves": ["{data}/sbpc.ini"],
   "folders": {

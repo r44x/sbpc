@@ -1,0 +1,72 @@
+{
+  "header": {"initials": "SS", "game": "SATURN BOMBERMAN", "title": "SBPC", "pauses": true},
+  "players": {"max": 10, "per_player_prompts": false},
+  "about": {
+    "version": "",
+    "licences": "SBPC (MIT), SDL3 (zlib), TinyCC (LGPL), Half Eighties, Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
+    "disclaimer": "SBPC is an independent fan project. It is not affiliated with, endorsed by or sponsored by Hudson Soft, Konami or Sega. Saturn Bomberman is © Hudson Soft (now Konami); Sega Saturn is a trademark of Sega."
+  },
+  "tabs": {
+    "video": [
+      {"builtin": "window_mode", "id": "fullscreen", "ini": "video_fullscreen", "default": "0",
+       "help": "Windowed, or borderless full screen. F11 switches it in the game window.",
+       "choices": [{"label": "Windowed", "value": "0"}, {"label": "Borderless", "value": "1"}]},
+      {"type": "dropdown", "id": "scale", "label": "Scaling", "ini": "video_scale", "default": "0",
+       "help": "How the Saturn's picture is enlarged. Sharp keeps hard pixels; Sharp bilinear keeps them even at any size.",
+       "choices": [{"label": "Sharp", "value": "0"}, {"label": "Smooth", "value": "1"}, {"label": "Integer", "value": "2"},
+                   {"label": "Stretch", "value": "3"}, {"label": "Sharp bilinear", "value": "4"}]},
+      {"type": "toggle", "id": "widescreen", "label": "Widescreen (16:9)", "sub": "Experimental", "ini": "video_widescreen", "default": "0",
+       "help": "Experimental: shows more of the stage at the sides. Off is the console's own 4:3 picture."},
+      {"type": "segmented", "id": "framerate", "label": "Frame rate", "sub_source": "framerate_note", "ini": "video_framerate", "default": "1",
+       "help": "Only changes the European disc, which runs at 50 Hz: 60 Hz (the default) makes it smooth and plays it at the speed it was made for; Original keeps the console's own 50 Hz. The other versions always run at 60 Hz.",
+       "choices": [{"label": "60 Hz", "value": "1"}, {"label": "Original (50 Hz)", "value": "0"}]},
+      {"builtin": "vsync", "id": "vsync", "help": ""}
+    ],
+    "audio": [
+      {"builtin": "master_volume", "id": "master", "label": "Volume", "ini": "audio_master"},
+      {"type": "slider", "id": "music", "label": "Music", "ini": "audio_music", "default": "100",
+       "min": 0, "max": 100, "step": 5, "unit": "%", "live": true},
+      {"type": "slider", "id": "sfx", "label": "Sound effects", "ini": "audio_sfx", "default": "100",
+       "min": 0, "max": 100, "step": 5, "unit": "%", "live": true}
+    ],
+    "controls": [
+      {"builtin": "input_device"},
+      {"builtin": "button_prompts"},
+      {"type": "dropdown", "id": "ports", "label": "Controller ports", "per_player": false, "ini": "input_ports", "default": "0",
+       "help": "Auto plugs in multitaps as more controllers connect. Players 9 and 10 need two multitaps and the game's Wide stage.",
+       "choices": [{"label": "Auto", "value": "0"}, {"label": "Direct", "value": "1"}, {"label": "Multitap 1", "value": "2"},
+                   {"label": "Multitap 2", "value": "3"}, {"label": "Two multitaps", "value": "4"}]},
+      {"type": "binding", "id": "up", "label": "Up", "key": "W", "pad": "dpad_up"},
+      {"type": "binding", "id": "down", "label": "Down", "key": "S", "pad": "dpad_down"},
+      {"type": "binding", "id": "left", "label": "Left", "key": "A", "pad": "dpad_left"},
+      {"type": "binding", "id": "right", "label": "Right", "key": "D", "pad": "dpad_right"},
+      {"type": "binding", "id": "a", "label": "A", "key": "H", "pad": "south"},
+      {"type": "binding", "id": "b", "label": "B", "key": "J", "pad": "east"},
+      {"type": "binding", "id": "c", "label": "C", "key": "K", "pad": "rb"},
+      {"type": "binding", "id": "x", "label": "X", "key": "Y", "pad": "west"},
+      {"type": "binding", "id": "y", "label": "Y", "key": "U", "pad": "north"},
+      {"type": "binding", "id": "z", "label": "Z", "key": "I", "pad": "rt"},
+      {"type": "binding", "id": "l", "label": "L", "key": "6", "pad": "lb"},
+      {"type": "binding", "id": "r", "label": "R", "key": "8", "pad": "lt"},
+      {"type": "binding", "id": "start", "label": "Start", "key": "Return", "pad": "start"}
+    ],
+    "game": [
+      {"type": "toggle", "id": "extras", "label": "Extra characters", "ini": "game_extras", "default": "0",
+       "sub": "Battle Game; takes effect the next time it loads",
+       "help": "Battle Game: adds Mecha, a robot Bomberman made for SBPC, and unlocks Manto and Yuna; with the Flash SegaSaturn disc picked at setup, also Ziria and Pretty Bomber. Off is the game as it shipped."}
+    ],
+    "recompilation": [
+      {"builtin": "reset_recompilation"},
+      {"builtin": "separator"},
+      {"type": "info", "id": "debug", "info": "text", "source": "sbpc_debug"},
+      {"builtin": "separator"},
+      {"builtin": "about"}
+    ],
+    "system": [
+      {"builtin": "resume"},
+      {"builtin": "restart"},
+      {"builtin": "back_to_launcher"},
+      {"builtin": "quit"}
+    ]
+  }
+}

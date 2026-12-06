@@ -75,6 +75,29 @@ int proc_run(const char *const *argv, const char *log_path)
     return (int)code;
 }
 
+bool proc_spawn(const char *const *argv)
+{
+    static char cmd[32768];
+    wchar_t *wcmd;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    BOOL ok;
+    cmd[0] = 0;
+    for (int i = 0; argv[i]; i++)
+        append_arg(cmd, sizeof cmd, argv[i]);
+    if (!(wcmd = widen(cmd)))
+        return false;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    ok = CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    if (ok) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    free(wcmd);
+    return ok != 0;
+}
+
 #else
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -99,5 +122,18 @@ int proc_run(const char *const *argv, const char *log_path)
         return rc == 127 ? -1 : rc;
     }
     return -1;
+}
+
+bool proc_spawn(const char *const *argv)
+{
+    pid_t pid = fork();
+    if (pid < 0)
+        return false;
+    if (pid == 0) {
+        setsid();   /* its own session: it outlives this program */
+        execv(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    return true;
 }
 #endif

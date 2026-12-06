@@ -8,9 +8,11 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef SBPC_HAVE_SDL
+#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #endif
 
@@ -34,6 +36,40 @@ static void attach_console(void)
 static void attach_console(void) {}
 #endif
 
+#ifdef SBPC_HAVE_SDL
+/* The overlay's Restart and Back to Launcher start the program again, with the options it was started
+ * with (RECOMPLAUNCHER_DATA, when set, reaches it through the environment). */
+static char relaunch_exe[SBPC_PATH_MAX];
+static const char *restart_args[12], *launcher_args[12];
+
+static void relaunch_lines(const char *argv0, bool portable, const char *data, const char *trace_arg, bool verbose,
+                           const char *play)
+{
+    const char *appimage = getenv("APPIMAGE");   /* Linux AppImage: the file itself (its mount goes with us) */
+    const char *base = SDL_GetBasePath();
+    int n = 0;
+    if (appimage && appimage[0]) {
+        snprintf(relaunch_exe, sizeof relaunch_exe, "%s", appimage);
+    } else {
+        snprintf(relaunch_exe, sizeof relaunch_exe, "%s%s", base ? base : "", fs_basename(argv0));
+#ifdef _WIN32
+        if (!fs_has_ext(relaunch_exe, ".exe") && strlen(relaunch_exe) + 4 < sizeof relaunch_exe)
+            strcat(relaunch_exe, ".exe");
+#endif
+    }
+    launcher_args[n++] = relaunch_exe;
+    if (portable) launcher_args[n++] = "--portable";
+    if (data) { launcher_args[n++] = "--data"; launcher_args[n++] = data; }
+    if (trace_arg) launcher_args[n++] = trace_arg;
+    if (verbose) launcher_args[n++] = "--verbose";
+    launcher_args[n] = NULL;
+    for (int i = 0; i < n; i++) restart_args[i] = launcher_args[i];
+    restart_args[n++] = "--play";
+    restart_args[n++] = play;
+    restart_args[n] = NULL;
+}
+#endif
+
 static void usage(void)
 {
     printf("sbpc %s - Saturn Bomberman PC recompilation\n\n"
@@ -53,7 +89,7 @@ static void usage(void)
 int main(int argc, char **argv)
 {
     bool portable = false, cli = false, verbose = false;
-    const char *traces = NULL, *play = NULL, *data = NULL;
+    const char *traces = NULL, *play = NULL, *data = NULL, *trace_arg = NULL;
     int cli_index = argc, rc;
 
     for (int i = 1; i < argc; i++) {
@@ -61,7 +97,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--verbose") == 0) verbose = true;
         else if (strcmp(argv[i], "--data") == 0 && i + 1 < argc) data = argv[++i];
         else if (strncmp(argv[i], "--data=", 7) == 0) data = argv[i] + 7;
-        else if (strncmp(argv[i], "--trace=", 8) == 0) traces = argv[i] + 8;
+        else if (strncmp(argv[i], "--trace=", 8) == 0) { traces = argv[i] + 8; trace_arg = argv[i]; }
         else if (strcmp(argv[i], "--cli") == 0) { cli = true; cli_index = i + 1; break; }
         else if (strcmp(argv[i], "--play") == 0 && i + 1 < argc) play = argv[++i];
         else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -76,6 +112,7 @@ int main(int argc, char **argv)
         }
     }
 
+    (void)trace_arg;   /* only the game window's Restart uses it */
     if (cli || play)
         attach_console();
 
@@ -96,7 +133,8 @@ int main(int argc, char **argv)
         rc = launcher_cli(argc - cli_index, argv + cli_index);
     } else if (play) {
 #ifdef SBPC_HAVE_SDL
-        rc = play_run(play);
+        relaunch_lines(argv[0], portable, data, trace_arg, verbose, play);
+        rc = play_run(play, restart_args, NULL);   /* not from our launcher: no Back to Launcher */
 #else
         fprintf(stderr, "--play needs a build with SDL3\n");
         rc = 2;
@@ -109,7 +147,8 @@ int main(int argc, char **argv)
         rc = launcher_gui(cue, sizeof cue);
         if (rc == 0 && cue[0]) {
             LOGI(SUB_CORE, "launching %s", cue);
-            rc = play_run(cue);
+            relaunch_lines(argv[0], portable, data, trace_arg, verbose, cue);
+            rc = play_run(cue, restart_args, launcher_args);
         }
 #else
         printf("This build has no GUI (built without SDL3). Use: sbpc --cli help\n");

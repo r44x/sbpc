@@ -21,6 +21,9 @@ bool fs_is_file(const char *path);
 bool fs_is_dir(const char *path);
 bool fs_mkdirs(const char *path);             /* like mkdir -p */
 bool fs_rename(const char *from, const char *to); /* replaces target */
+bool fs_remove(const char *path);             /* a file */
+bool fs_rmdir(const char *path);              /* an empty directory */
+bool fs_truncate(FILE *f, int64_t size);
 
 /* Calls cb for each entry (not "." / ".."). Return false from cb to stop. */
 typedef bool (*fs_dir_cb)(const char *name, bool is_dir, void *user);

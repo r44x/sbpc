@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SBPC VERSION 0.3.0 LANGUAGES C)
+project(SBPC VERSION 0.4.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -44,6 +44,8 @@ add_library(sbpc_core STATIC
   src/core/sha1.c
   src/core/png.c
   src/core/proc.c
+  src/core/json.c
+  src/core/zip.c
   src/disc/cue.c
   src/disc/disc.c
   src/disc/chd.c
@@ -76,7 +78,7 @@ add_library(sbpc_core STATIC
   src/saturn/saturn_vdp2.c
   src/saturn/saturn_extras.c
   src/launcher/scan.c
-  src/launcher/overlay.c
+  src/launcher/settings_migrate.c
 )
 target_include_directories(sbpc_core PUBLIC src)
 target_link_libraries(sbpc_core PUBLIC ${CMAKE_DL_LIBS})
@@ -88,6 +90,47 @@ target_compile_definitions(sbpc_core PUBLIC SBPC_VERSION_STRING="${PROJECT_VERSI
 if(NOT WIN32)
   target_compile_definitions(sbpc_core PUBLIC _FILE_OFFSET_BITS=64 _POSIX_C_SOURCE=200809L)
 endif()
+
+# ---- the PCUP overlay (no SDL): canvas, text, button prompts, the F1 overlay -------------
+# From PCUP's template (docs/OVERLAY.md), with SBPC's additions marked "SBPC:".
+add_library(sbpc_ui STATIC
+  src/ui/ui_canvas.c
+  src/ui/ui_path.c
+  src/ui/ui_text.c
+  src/ui/ui_prompts.c
+  src/ui/overlay_def.c
+  src/ui/overlay.c
+  src/ui/overlay_draw.c
+)
+target_include_directories(sbpc_ui PUBLIC src PRIVATE ${SBPC_LIBS_DIR})   # fonts/ui_fonts.h, kenney/prompts.h
+target_link_libraries(sbpc_ui PUBLIC sbpc_core)
+target_compile_options(sbpc_ui PRIVATE ${SBPC_WARNINGS})
+
+# sbpc-ovtool checks program/overlay.json and embeds it (a mistake in it fails the build), and keeps
+# packaging/recomplauncher.json's "settings" in step with it. A build tool only: never shipped.
+add_executable(sbpc_ovtool src/tools/ovtool.c)
+set_target_properties(sbpc_ovtool PROPERTIES OUTPUT_NAME sbpc-ovtool)
+target_link_libraries(sbpc_ovtool PRIVATE sbpc_ui)
+target_compile_options(sbpc_ovtool PRIVATE ${SBPC_WARNINGS})
+
+# Embeds an overlay definition into a target as <symbol>[] and <symbol>_len.
+function(sbpc_embed_overlay target json symbol)
+  set(_out "${CMAKE_CURRENT_BINARY_DIR}/${target}_${symbol}.c")
+  add_custom_command(OUTPUT "${_out}"
+    COMMAND sbpc_ovtool embed "${json}" "${_out}" ${symbol}
+    DEPENDS "${json}" sbpc_ovtool
+    COMMENT "Checking and embedding ${json}"
+    VERBATIM)
+  target_sources(${target} PRIVATE "${_out}")
+endfunction()
+
+set(SBPC_OVERLAY_JSON "${CMAKE_CURRENT_SOURCE_DIR}/overlay.json")
+set(SBPC_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/recomplauncher.json")
+# RecompLauncher's settings are written from overlay.json at every build
+add_custom_target(sbpc_manifest ALL
+  COMMAND sbpc_ovtool manifest "${SBPC_OVERLAY_JSON}" "${SBPC_MANIFEST}"
+  DEPENDS "${SBPC_OVERLAY_JSON}"
+  VERBATIM)
 
 # ---- SDL3 -----------------------------------------------------------------------
 if(SBPC_WITH_SDL)
@@ -152,7 +195,8 @@ endif()
 # ---- sbpc executable --------------------------------------------------------------
 set(SBPC_EXE_SOURCES src/main.c src/launcher/launcher_cli.c)
 if(SBPC_WITH_SDL)
-  list(APPEND SBPC_EXE_SOURCES src/launcher/launcher_gui.c src/launcher/play.c src/launcher/input.c src/launcher/ui_font.c)
+  list(APPEND SBPC_EXE_SOURCES src/launcher/launcher_gui.c src/launcher/play.c src/launcher/play_window.c
+       src/launcher/input.c src/launcher/ui_font.c src/platform/overlay_host.c)
 endif()
 if(WIN32)
   list(APPEND SBPC_EXE_SOURCES res/sbpc.rc)   # the program icon (res/icon.png, see scripts/icon_to_c.py)
@@ -166,6 +210,8 @@ endif()
 target_link_libraries(sbpc PRIVATE sbpc_core)
 target_compile_options(sbpc PRIVATE ${SBPC_WARNINGS})
 if(SBPC_WITH_SDL)
+  target_link_libraries(sbpc PRIVATE sbpc_ui)
+  sbpc_embed_overlay(sbpc "${SBPC_OVERLAY_JSON}" sbpc_overlay_json)
   target_link_libraries(sbpc PRIVATE SDL3::SDL3-static)
   target_compile_definitions(sbpc PRIVATE SBPC_HAVE_SDL=1)
   target_include_directories(sbpc PRIVATE "${SBPC_LIBS_DIR}/half-eighties" res)   # the launcher font (OFL), the icon
@@ -185,7 +231,8 @@ endif()
 if(WIN32 AND SBPC_WITH_SDL)
   add_executable(sbpc_cli ${SBPC_EXE_SOURCES})
   set_target_properties(sbpc_cli PROPERTIES OUTPUT_NAME sbpc-cli)
-  target_link_libraries(sbpc_cli PRIVATE sbpc_core SDL3::SDL3-static)
+  target_link_libraries(sbpc_cli PRIVATE sbpc_core sbpc_ui SDL3::SDL3-static)
+  sbpc_embed_overlay(sbpc_cli "${SBPC_OVERLAY_JSON}" sbpc_overlay_json)
   target_compile_options(sbpc_cli PRIVATE ${SBPC_WARNINGS})
   target_compile_definitions(sbpc_cli PRIVATE SBPC_HAVE_SDL=1 SBPC_CONSOLE=1)
   target_include_directories(sbpc_cli PRIVATE "${SBPC_LIBS_DIR}/half-eighties" res)
@@ -202,12 +249,29 @@ endif()
 # ---- tests --------------------------------------------------------------------------
 if(SBPC_BUILD_TESTS)
   enable_testing()
-  foreach(t sha1 cue saturn_header identify iso9660 sh2_decode sh2_interp analyse saturn video m68k bup overlay scsp chd export rec png)
+  foreach(t sha1 cue saturn_header identify iso9660 sh2_decode sh2_interp analyse saturn video m68k bup scsp chd export rec png)
     add_executable(test_${t} tests/test_${t}.c)
     target_link_libraries(test_${t} PRIVATE sbpc_core)
     target_compile_options(test_${t} PRIVATE ${SBPC_WARNINGS})
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
+
+  # The overlay: its definition, logic and drawing at every size (no SDL), with the template's
+  # fixture (tests/overlay_demo.json); SBPC's own overlay.json is checked, and the manifest kept in step.
+  add_executable(test_overlay tests/test_overlay.c)
+  target_link_libraries(test_overlay PRIVATE sbpc_ui)
+  target_compile_options(test_overlay PRIVATE ${SBPC_WARNINGS})
+  sbpc_embed_overlay(test_overlay "${CMAKE_CURRENT_SOURCE_DIR}/tests/overlay_demo.json" sbpc_overlay_demo_json)
+  add_test(NAME overlay COMMAND test_overlay WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+  add_test(NAME overlay_json COMMAND sbpc_ovtool check "${SBPC_OVERLAY_JSON}")
+  # SBPC's overlay.json (every setting keeps its 0.3 key and default) and moving 0.3's bindings
+  add_executable(test_settings tests/test_settings.c)
+  target_link_libraries(test_settings PRIVATE sbpc_ui)
+  target_compile_options(test_settings PRIVATE ${SBPC_WARNINGS})
+  sbpc_embed_overlay(test_settings "${SBPC_OVERLAY_JSON}" sbpc_overlay_json)
+  add_test(NAME settings COMMAND test_settings)
+  # fails when recomplauncher.json's settings no longer match overlay.json
+  add_test(NAME overlay_manifest COMMAND sbpc_ovtool manifest "${SBPC_OVERLAY_JSON}" "${SBPC_MANIFEST}" --check)
 
   # Differential test: random SH-2 programs -> analyser -> code generator -> compiled here, then
   # compared against the interpreter. diffgen runs at build time.

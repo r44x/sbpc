@@ -53,7 +53,7 @@ Ziria and Pretty Bomber come with SBPC 0.3.0.
 
 1. Start SBPC. The launcher lists the discs in its games folder and subfolders; **F2** picks another folder.
 2. Pick your disc and press **Build & Play**. The first time, SBPC prepares the game from your disc (a few seconds, and about 530 MB of space). After that the button reads **Play**, and your original dump isn't needed any more.
-3. Press **F1** (or **L3+R3** on a pad) at any time for the in-game menu: video, audio, controls, and quitting.
+3. Press **F1** (or **L3+R3** on a pad) at any time for the in-game menu: video, audio, controls, the extra characters, restarting and quitting. Changes take effect when you press **Apply**.
 
 | Saturn | Keyboard | Gamepad |
 |---|---|---|
@@ -63,7 +63,7 @@ Ziria and Pretty Bomber come with SBPC 0.3.0.
 | L / R | 6 / 8 | LB (L1) / LT (L2) |
 | Start | Enter | Start |
 
-The keyboard and the first gamepad are player 1; each extra gamepad is the next player. Rebind under **F1 → Input**.
+The keyboard and the first gamepad are player 1; each extra gamepad joins as the next player, up to 10. Each player's device and buttons are set under **F1 → Controls**, and remembered.
 
 Your settings and prepared games are kept in `%APPDATA%\SBPC` on Windows and `~/.local/share/sbpc` on Linux (next to the program with the portable zip).
 

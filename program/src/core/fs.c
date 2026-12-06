@@ -6,6 +6,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <io.h>
 #else
 #include <dirent.h>
 #include <errno.h>
@@ -236,4 +237,34 @@ bool fs_exe_dir(char *out)
     exe[n] = 0;
 #endif
     return fs_dirname(out, exe);
+}
+
+bool fs_remove(const char *path)
+{
+#ifdef _WIN32
+    wchar_t w[SBPC_PATH_MAX];
+    return widen(path, w, SBPC_PATH_MAX) && DeleteFileW(w) != 0;
+#else
+    return unlink(path) == 0;
+#endif
+}
+
+bool fs_rmdir(const char *path)
+{
+#ifdef _WIN32
+    wchar_t w[SBPC_PATH_MAX];
+    return widen(path, w, SBPC_PATH_MAX) && RemoveDirectoryW(w) != 0;
+#else
+    return rmdir(path) == 0;
+#endif
+}
+
+bool fs_truncate(FILE *f, int64_t size)
+{
+    fflush(f);
+#ifdef _WIN32
+    return _chsize_s(_fileno(f), size) == 0;
+#else
+    return ftruncate(fileno(f), (off_t)size) == 0;
+#endif
 }

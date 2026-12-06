@@ -26,6 +26,10 @@ void launcher_set_build_progress(build_progress_cb cb, void *user);
 
 /* True when that disc has already been built by this SBPC version (so "Play" can skip the build). */
 bool launcher_build_current(const disc_identity *id);
+/* The overlay's Reset recompilation: drops the build's stamp and asks the next start to build again
+   (launcher_rebuild_requested), which a finished build answers. */
+bool launcher_reset_build(const disc_identity *id);
+bool launcher_rebuild_requested(const disc_identity *id);
 
 /* Loads the disc's recompiled modules (built by launcher_build) into the machine's dispatcher.
  * Missing or stale modules are skipped (that code runs on the interpreter). */

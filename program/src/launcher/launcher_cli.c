@@ -601,6 +601,33 @@ bool launcher_build_current(const disc_identity *id)
     return strcmp(have, want) == 0 && launcher_installed_image(id, inst, sizeof inst);
 }
 
+/* The overlay's Reset recompilation: the stamp goes, and rebuild.request asks the next start of the
+ * game (--play, from the launcher or RecompLauncher) to build it again before it plays. */
+static bool request_path(const disc_identity *id, char *out)
+{
+    return launcher_game_dir(id->version, out) && fs_join(out, out, "rebuild.request");
+}
+
+bool launcher_reset_build(const disc_identity *id)
+{
+    char path[SBPC_PATH_MAX];
+    FILE *f;
+    if (!id->version || !request_path(id, path) || !(f = fs_open(path, "wb")))
+        return false;
+    fputs("the overlay's Reset recompilation: rebuild at the next start\n", f);
+    fclose(f);
+    if (stamp_path(id, path) && fs_is_file(path) && !fs_remove(path))
+        LOGW(SUB_LAUNCHER, "could not remove %s", path);
+    LOGI(SUB_LAUNCHER, "recompilation reset: %s is built again at its next start", id->version->name);
+    return true;
+}
+
+bool launcher_rebuild_requested(const disc_identity *id)
+{
+    char path[SBPC_PATH_MAX];
+    return id->version && request_path(id, path) && fs_is_file(path);
+}
+
 static void write_stamp(const disc_identity *id)
 {
     char path[SBPC_PATH_MAX], text[128];
@@ -704,6 +731,8 @@ bool launcher_build(const char *cue, bool verbose, char *msg, size_t cap)
         char amsg[SBPC_PATH_MAX + 32];
         char none[SBPC_PATH_MAX];
         write_stamp(&id);
+        if (request_path(&id, none) && fs_is_file(none))
+            fs_remove(none);
         if (art_none_path(&id, none))
             remove(none);
         build_step(BUILD_STEP_ART, nmods, nmods);
@@ -1468,6 +1497,7 @@ static void usage(void)
 int launcher_cli(int argc, char **argv)
 {
     config cfg;
+    config_init(&cfg);
     config_load(&cfg, launcher_config_path());
 
     if (argc < 1 || strcmp(argv[0], "help") == 0 || strcmp(argv[0], "--help") == 0) {
