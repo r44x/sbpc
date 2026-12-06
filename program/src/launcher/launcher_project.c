@@ -3,11 +3,13 @@
               game's own copy made by its recompilation (launcher/scan.c identifies each disc by its
               data track's hash), Ready once built by this SBPC, else Not recompiled; Not found for a
               version with neither. The product code is the disc header's (MK-81070, T-14302G).
-     prepare  recompile (launcher_build), and import the extra characters when the Flash SegaSaturn
-              disc is in the games folder and they aren't yet
+              The Flash SegaSaturn demo disc (EXTRAS_DISCS) is an add-on cartridge after them, "extras":
+              Not imported while it is in the games folder and its characters aren't imported, Imported
+              once they are (with or without the disc).
+     prepare  "extras": import Ziria and Pretty Bomber from that disc. A version: recompile it
+              (launcher_build), importing them first when the disc is there and they aren't yet.
      play     the game window (play_run)
-     picture  the Battle Game menu's bomb pattern the build saves (launcher_bg.bmp), repeated to 4:3
-     extra    "Import extra characters" while that disc is there and they aren't imported */
+     picture  the Battle Game menu's bomb pattern the build saves (launcher_bg.bmp), repeated to 4:3 */
 #include "launcher/launcher_provider.h"
 
 #include "core/config.h"
@@ -18,7 +20,6 @@
 #include "launcher/scan.h"
 #include "ui/ui_image.h"
 
-#include <SDL3/SDL_atomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,9 +30,8 @@ static struct {
     char cue[8][SBPC_PATH_MAX];   /* by GAME_VERSIONS index */
     char extras[SBPC_PATH_MAX];
 } found;
-/* The extras disc is there and its characters aren't imported: the scan (a worker thread) sets it, the
-   launcher's UI thread reads it for the button. */
-static SDL_AtomicInt extras_waiting;
+
+#define EXTRAS_ID "extras"   /* the add-on cartridge's id: no version has it */
 
 static const char *region_of(const game_version *v)
 {
@@ -71,6 +71,8 @@ static int scan(void *user, const char *games_dir, void (*progress)(void *ctx, f
 {
     scan_result r;
     scan_ctx sc = {progress, ctx};
+    const char *extras_format = "";
+    bool imported;
     int n = 0;
     (void)user;
     memset(&r, 0, sizeof r);
@@ -78,7 +80,10 @@ static int scan(void *user, const char *games_dir, void (*progress)(void *ctx, f
     if (fs_is_dir(games_dir) && !scan_folder(games_dir, &r, scan_step, &sc)) LOGW(SUB_LAUNCHER, "can't read %s", games_dir);
     scan_add_installed(&r);   /* a built game plays without its dump */
     for (int i = 0; i < r.count; i++)
-        if (r.items[i].id.status == ID_EXTRAS && !found.extras[0]) snprintf(found.extras, sizeof found.extras, "%s", r.items[i].cue_path);
+        if (r.items[i].id.status == ID_EXTRAS && !found.extras[0]) {
+            snprintf(found.extras, sizeof found.extras, "%s", r.items[i].cue_path);
+            extras_format = format_of(&r.items[i]);
+        }
     for (int v = 0; v < GAME_VERSION_COUNT && v < 8 && n < cap; v++) {
         const game_version *gv = &GAME_VERSIONS[v];
         const scan_entry *best = NULL;
@@ -110,7 +115,29 @@ static int scan(void *user, const char *games_dir, void (*progress)(void *ctx, f
         if (!launcher_art_path(&best->id, e->picture, sizeof e->picture)) e->picture[0] = 0;
     }
     scan_free(&r);
-    SDL_SetAtomicInt(&extras_waiting, found.extras[0] && !launcher_extras_imported());
+    imported = launcher_extras_imported();
+    if ((found.extras[0] || imported) && n < cap) {   /* the demo disc: shown while it can be imported, and once it is */
+        const extras_disc *x = &EXTRAS_DISCS[0];
+        lv_entry *e = &out[n++];
+        const char *paren = strstr(x->name, " (");
+        memset(e, 0, sizeof *e);
+        e->addon = true;
+        snprintf(e->id, sizeof e->id, "%s", EXTRAS_ID);
+        snprintf(e->release, sizeof e->release, "%s", EXTRAS_ID);
+        snprintf(e->name, sizeof e->name, "%.*s", paren ? (int)(paren - x->name) : (int)strlen(x->name), x->name);
+        snprintf(e->version, sizeof e->version, "%s", x->version[0] == 'V' ? x->version + 1 : x->version);
+        snprintf(e->product_code, sizeof e->product_code, "%s", x->product);
+        snprintf(e->region, sizeof e->region, "%s", "Japan");
+        snprintf(e->format, sizeof e->format, "%s", extras_format);
+        e->pic_w = 4;
+        e->pic_h = 3;
+        e->state = imported ? LV_READY : LV_NOT_RECOMPILED;
+        snprintf(e->about, sizeof e->about, "%s",
+                 imported ? "Imported: Ziria and Pretty Bomber are in every version's Battle Game. Extra characters in "
+                            "the game's menu (F1) turns them on or off."
+                          : "Adds Ziria and Pretty Bomber, from the early build on this disc, to every version's Battle "
+                            "Game. Import them once; nothing is recompiled.");
+    }
     return n;
 }
 
@@ -139,6 +166,23 @@ static void build_progress(int step, int module, int modules, void *user)
     }
 }
 
+/* Imports Ziria and Pretty Bomber from the demo disc the scan found; the first import also turns them on,
+   unless the player chose already. */
+static bool import_extras(void (*progress)(void *ctx, float done, const char *what), void *ctx, char *msg, size_t cap)
+{
+    config c;
+    progress(ctx, 0.01f, "Importing Ziria and Pretty Bomber");
+    if (!launcher_import_extras(found.extras, msg, cap)) return false;
+    config_init(&c);
+    config_load(&c, launcher_config_path());
+    if (!config_get(&c, "game_extras", NULL)) {
+        config_set(&c, "game_extras", "1");
+        if (!config_save(&c, launcher_config_path())) LOGW(SUB_LAUNCHER, "could not save %s", launcher_config_path());
+    }
+    config_free(&c);
+    return true;
+}
+
 /* In the child process "--cli prepare <id>": launcher_build writes its stamp last. */
 static bool prepare(void *user, const lv_entry *e, void (*progress)(void *ctx, float done, const char *what), void *ctx,
                     char *err, size_t cap)
@@ -147,25 +191,21 @@ static bool prepare(void *user, const lv_entry *e, void (*progress)(void *ctx, f
     char msg[512];
     disc_identity id;
     (void)user;
+    if (e->addon) {
+        if (!found.extras[0]) {
+            snprintf(err, cap, "%s", "The disc is no longer in the games folder.");
+            return false;
+        }
+        if (!import_extras(progress, ctx, err, cap)) return false;
+        progress(ctx, 1.0f, "Imported");
+        return true;
+    }
     if (v < 0 || v >= 8 || !found.cue[v][0]) {
         snprintf(err, cap, "%s", "The disc is no longer in the games folder.");
         return false;
     }
-    if (found.extras[0] && !launcher_extras_imported()) {
-        progress(ctx, 0.01f, "Importing Ziria and Pretty Bomber");
-        if (launcher_import_extras(found.extras, msg, sizeof msg)) {
-            config c;   /* the first import: on, unless the player chose already */
-            config_init(&c);
-            config_load(&c, launcher_config_path());
-            if (!config_get(&c, "game_extras", NULL)) {
-                config_set(&c, "game_extras", "1");
-                if (!config_save(&c, launcher_config_path())) LOGW(SUB_LAUNCHER, "could not save %s", launcher_config_path());
-            }
-            config_free(&c);
-        } else {
-            LOGW(SUB_LAUNCHER, "extra characters not imported (the game plays without them): %s", msg);
-        }
-    }
+    if (found.extras[0] && !launcher_extras_imported() && !import_extras(progress, ctx, msg, sizeof msg))
+        LOGW(SUB_LAUNCHER, "extra characters not imported (the game plays without them): %s", msg);
     memset(&id, 0, sizeof id);
     id.version = &GAME_VERSIONS[v];
     if (!launcher_build_current(&id) || launcher_rebuild_requested(&id)) {
@@ -210,23 +250,8 @@ static bool picture(void *user, const lv_entry *e, uint8_t **rgba, int *w, int *
     return true;
 }
 
-static const char *extra_label(void *user, const lv_entry *e)
-{
-    (void)user;
-    if (e->state != LV_READY && e->state != LV_NOT_RECOMPILED) return NULL;
-    return SDL_GetAtomicInt(&extras_waiting) ? "Import extra characters" : NULL;
-}
-
-/* The import runs with the recompilation, in its child process (prepare). */
-static bool extra_action(void *user, const lv_entry *e)
-{
-    (void)user;
-    (void)e;
-    return true;
-}
-
 const launcher_provider *launcher_project(void)
 {
-    static const launcher_provider p = {NULL, scan, prepare, play, picture, extra_label, extra_action};
+    static const launcher_provider p = {NULL, scan, prepare, play, picture, NULL, NULL};
     return &p;
 }
