@@ -153,7 +153,7 @@ static int ctx_has_action(void *user, const char *action)
 {
     (void)user;
     if (strcmp(action, "reset_recompilation") == 0) return 1;
-    /* the game has no saves */
+    /* no Saves tab: the game manages its saves itself, on the Game Over screen */
     if (strcmp(action, "open_saves") == 0 || strcmp(action, "export_saves") == 0 || strcmp(action, "import_saves") == 0)
         return 0;
     return -1;
@@ -421,7 +421,13 @@ int play_run(const char *what, const char *const *restart_argv, const char *cons
     memset(&ctx, 0, sizeof ctx);
     ctx.m = m;
     ctx.id = &id;
-    /* No save file: backup memory stays in memory. The game has no save feature and only reads it. */
+    {   /* Normal Game saves its progress to backup memory at Game Over (three slots; slot 1 is BOMBERSS_01, 12 bytes):
+           keep it in {data}/saves/<version folder>/backup.bin, written once the game first saves. */
+        char bup[SBPC_PATH_MAX], dir[SBPC_PATH_MAX];
+        if (fs_join(dir, paths_data_dir(), "saves") && fs_join(bup, dir, id.version->folder) &&
+            fs_join(dir, bup, "backup.bin") && !saturn_backup_attach(m, dir, err, sizeof err))
+            LOGW(SUB_LAUNCHER, "%s; saves stay in memory this time", err);
+    }
     if (!saturn_boot(m, &fs, err, sizeof err)) {
         fprintf(stderr, "%s\n", err);
         goto done;
@@ -457,7 +463,7 @@ int play_run(const char *what, const char *const *restart_argv, const char *cons
         oc.json = sbpc_overlay_json;
         oc.json_len = sbpc_overlay_json_len;
         oc.ini_path = launcher_config_path();
-        oc.save_dir = "";   /* the game has no saves */
+        oc.save_dir = "";   /* no Saves tab (see ctx_has_action) */
         oc.restart_argv = restart_argv;
         oc.launcher_argv = launcher_argv;
         oc.project.user = &ctx;

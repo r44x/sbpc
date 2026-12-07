@@ -65,7 +65,7 @@ Ziria and Pretty Bomber come with SBPC 0.3.0.
 
 The keyboard and the first gamepad are player 1; each extra gamepad joins as the next player, up to 10. Each player's device and buttons are set under **F1 → Controls**, and remembered.
 
-Your settings and prepared games are kept in `%APPDATA%\SBPC` on Windows and `~/.local/share/sbpc` on Linux (next to the program with the portable zip).
+Your settings, saves (the Normal Game saves your progress on its Game Over screen) and prepared games are kept in `%APPDATA%\SBPC` on Windows and `~/.local/share/sbpc` on Linux (next to the program with the portable zip).
 
 ## For developers
 

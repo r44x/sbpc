@@ -68,12 +68,14 @@
      "bindings": {"max": 1, "actions": [{"label": "Up", "key": "p1_key_up"}, {"label": "Down", "key": "p1_key_down"}, {"label": "Left", "key": "p1_key_left"}, {"label": "Right", "key": "p1_key_right"}, {"label": "A", "key": "p1_key_a"}, {"label": "B", "key": "p1_key_b"}, {"label": "C", "key": "p1_key_c"}, {"label": "X", "key": "p1_key_x"}, {"label": "Y", "key": "p1_key_y"}, {"label": "Z", "key": "p1_key_z"}, {"label": "L", "key": "p1_key_l"}, {"label": "R", "key": "p1_key_r"}, {"label": "Start", "key": "p1_key_start"}]},
      "defaults": {"p1_key_up": "W", "p1_key_down": "S", "p1_key_left": "A", "p1_key_right": "D", "p1_key_a": "H", "p1_key_b": "J", "p1_key_c": "K", "p1_key_x": "Y", "p1_key_y": "U", "p1_key_z": "I", "p1_key_l": "6", "p1_key_r": "8", "p1_key_start": "Return"}}
   ],
-  "saves": ["{data}/sbpc.ini"],
+  "saves": ["{data}/sbpc.ini", "{data}/saves"],
   "folders": {
     "game": [{ "path": "{data}/generated" }],
-    "logs": [{ "path": "{data}/logs" }]
+    "logs": [{ "path": "{data}/logs" }],
+    "saves": [{ "path": "{data}/saves" }]
   },
   "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "open": "saves" },
     { "id": "logs", "label": "Open Logs", "open": "logs" }
   ],
   "exit_codes": {

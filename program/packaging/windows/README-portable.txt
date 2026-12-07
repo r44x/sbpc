@@ -30,10 +30,10 @@ Saturn Bomberman then has Ziria and Pretty Bomber on its Battle Game character s
 with Mecha, a robot Bomberman made for SBPC, in the last slot; F1 > Game switches them
 off and on.
 
-This is the portable version: your recompiled games (about 600 MB each), settings and logs
-stay in the "data" folder next to sbpc.exe, so the whole folder can live on a USB drive or
-be moved as one. Nothing is saved (the game has no save feature). Delete portable.txt to
-use %APPDATA%\SBPC instead, like the regular download.
+This is the portable version: your recompiled games (about 600 MB each), saves, settings
+and logs stay in the "data" folder next to sbpc.exe, so the whole folder can live on a USB
+drive or be moved as one. Delete portable.txt to use %APPDATA%\SBPC instead, like the
+regular download.
 
 WHAT'S IN THIS FOLDER
 - sbpc.exe       the launcher and the game window

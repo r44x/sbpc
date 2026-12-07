@@ -717,7 +717,7 @@ bool saturn_backup_attach(saturn *m, const char *path, char *err, size_t errlen)
     snprintf(m->backup_path, sizeof m->backup_path, "%s", path);
     if (size < 0) {
         /* Blank and formatted, but not written: the file appears only once the game saves something.
-           (Saturn Bomberman has no save feature; it only looks for its file.) */
+           (Saturn Bomberman writes only from the Normal Game's Game Over screen.) */
         bup_format(m->backup);
         m->backup_dirty = false;
         LOGI(SUB_BIOS, "backup RAM: blank; saved to %s only if the game writes to it", path);
