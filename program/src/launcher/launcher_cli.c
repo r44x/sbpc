@@ -1163,18 +1163,21 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
             fprintf(stderr, "can't read the recording %s\n", getenv("SBPC_REPLAY"));
         }
     }
-    /* developer: SBPC_FRAME_TIMES=file writes, every 300 frames, the host time a frame took on average and how
+    /* developer: SBPC_FRAME_TIMES=file writes, every 300 frames (SBPC_FRAME_TIMES_EVERY=n: every n), the host time a frame took on average and how
        much ran natively and interpreted, and the picture drawn every frame as the game window does (render_ms):
        where a slowdown starts, and whether it is the guest's code or the drawing */
     FILE *ftimes = getenv("SBPC_FRAME_TIMES") ? fs_open(getenv("SBPC_FRAME_TIMES"), "w") : NULL;
+    int ft_every = getenv("SBPC_FRAME_TIMES_EVERY") ? atoi(getenv("SBPC_FRAME_TIMES_EVERY")) : 300;
+    if (ft_every < 1) ft_every = 300;
     uint64_t ft_at = sbpc_now_ns(), ft_native = m->dispatch.native_calls, ft_interp = m->dispatch.interp_steps, ft_render = 0;
     if (ftimes) fprintf(ftimes, "frame\tms_per_frame\trender_ms\tnative_calls\tinterp_steps\n");
     for (int i = 0; i < frames; i++) {
         bool replayed = false;
         g_hist_on = g_hist && i >= frames - 30;
-        if (ftimes && i > 0 && i % 300 == 0) {
+        if (ftimes && i > 0 && i % ft_every == 0) {
             uint64_t now = sbpc_now_ns();
-            fprintf(ftimes, "%d\t%.3f\t%.3f\t%llu\t%llu\n", i, (double)(now - ft_at) / 300e6, (double)ft_render / 300e6,
+            fprintf(ftimes, "%d\t%.3f\t%.3f\t%llu\t%llu\n", i, (double)(now - ft_at) / (ft_every * 1e6),
+                    (double)ft_render / (ft_every * 1e6),
                     (unsigned long long)(m->dispatch.native_calls - ft_native), (unsigned long long)(m->dispatch.interp_steps - ft_interp));
             fflush(ftimes);
             ft_at = now;

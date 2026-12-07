@@ -108,6 +108,9 @@ typedef struct {
        its two mov.w Rm,@Rn that store a figure's colour bank (0x200 + 16 * pick) before drawing it (replaced
        by MARK while the extras are on, see extras_override) */
     uint32_t tally_pal_ret, tally_bank_set[2];
+    /* the victory screen: its two mov.w r3,@(r0,r13) (r0 = 46) that give the winner's figures their colour bank
+       (0x200 + 16 * pick; replaced by MARK while the extras are on) */
+    uint32_t victory_bank_set[2];
 } extras_addrs;
 
 static const extras_addrs ADDRS[] = {
@@ -124,10 +127,11 @@ static const extras_addrs ADDRS[] = {
       {0x0602E8F0u, 0xE30C, 0xE30F}, {0x0602E904u, 0xE30A, 0xE30F},
       {0x0602EFA8u, 0xEB0C, 0xEB0F}, {0x0602EFAAu, 0xEB0A, 0xEB0F},
       {0x0603BC50u, 0xE20C, 0xE20F},     /* the match tally ("3 WIN MATCH") loads 6 animations and a palette for 12 */
-      {0x0603C638u, 0x2231, MARK}, {0x0603C842u, 0x2C51, MARK}},   /* and stores a figure's bank (tally_bank_set) */
+      {0x0603C638u, 0x2231, MARK}, {0x0603C842u, 0x2C51, MARK},   /* and stores a figure's bank (tally_bank_set) */
+      {0x0605F72Eu, 0x0D35, MARK}, {0x0605F79Eu, 0x0D35, MARK}},  /* the victory screen's (victory_bank_set) */
      {{0x0602E4E8u, 0x060B60A4u}, {0x0602E610u, 0x060B607Cu}, {0x0602EFF4u, 0x060B607Cu}, {0x0602EFF8u, 0x060B60A4u}},
      0x0602EE9Au, 0x0602EDEAu, 0x0600DC5Eu, 114, 0x0603EA08u, 0x06014914u, 0x10,
-     0x0603BC4Eu, {0x0603C638u, 0x0603C842u}},
+     0x0603BC4Eu, {0x0603C638u, 0x0603C842u}, {0x0605F72Eu, 0x0605F79Eu}},
     /* USA and Europe: the same code at other addresses (found by matching Japan's, masking PC-relative fields) */
     {"usa", 0x0602B7CAu, 0x0602B86Eu, 0x0602B916u, 0x06014F68u, 0x06008ECAu, 0x06008E06u, 0x06032976u,
      0x06068A8Eu, 0x0602B718u, 0x060C122Cu, 2911, 0x060FBF84u, 0x06068BDCu, 0x060BD904u,
@@ -138,10 +142,11 @@ static const extras_addrs ADDRS[] = {
       {0x0602B092u, 0xE20C, 0xE20F}, {0x0602B0B6u, 0xE10A, 0xE10F}, {0x0602B362u, 0xE40C, 0xE40F},
       {0x0602B380u, 0xE40A, 0xE40F}, {0x0602B4B8u, 0xE30C, 0xE30F}, {0x0602B4CCu, 0xE30A, 0xE30F},
       {0x0602BB70u, 0xEB0C, 0xEB0F}, {0x0602BB72u, 0xEB0A, 0xEB0F}, {0x06056338u, 0xE20C, 0xE20F},
-      {0x06056D48u, 0x2231, MARK}, {0x06056F52u, 0x2C51, MARK}},
+      {0x06056D48u, 0x2231, MARK}, {0x06056F52u, 0x2C51, MARK}, {0x06049DDEu, 0x0D35, MARK},
+      {0x06049E4Eu, 0x0D35, MARK}},
      {{0x0602B0B0u, 0x060B5174u}, {0x0602B1D8u, 0x060B514Cu}, {0x0602BBBCu, 0x060B514Cu}, {0x0602BBC0u, 0x060B5174u}},
      0x0602BA62u, 0x0602B9B2u, 0x0600996Au, 154, 0x0603443Cu, 0x06010B20u, 0x04,
-     0x06056336u, {0x06056D48u, 0x06056F52u}},
+     0x06056336u, {0x06056D48u, 0x06056F52u}, {0x06049DDEu, 0x06049E4Eu}},
     {"eur", 0x0602B39Au, 0x0602B43Eu, 0x0602B4E6u, 0x06014DC0u, 0x06008EBEu, 0x06008DFAu, 0x06032546u,
      0x060685EEu, 0x0602B2E8u, 0x060C0D8Cu, 2911, 0x060FBAE4u, 0x0606873Cu, 0x060BD464u,
      0x06027B96u, {0x06027EBAu, 0x0604A328u}, 0x0602BEFCu, 0x060C0BA4u,
@@ -151,10 +156,11 @@ static const extras_addrs ADDRS[] = {
       {0x0602AC62u, 0xE20C, 0xE20F}, {0x0602AC86u, 0xE10A, 0xE10F}, {0x0602AF32u, 0xE40C, 0xE40F},
       {0x0602AF50u, 0xE40A, 0xE40F}, {0x0602B088u, 0xE30C, 0xE30F}, {0x0602B09Cu, 0xE30A, 0xE30F},
       {0x0602B740u, 0xEB0C, 0xEB0F}, {0x0602B742u, 0xEB0A, 0xEB0F}, {0x06055F08u, 0xE20C, 0xE20F},
-      {0x06056918u, 0x2231, MARK}, {0x06056B22u, 0x2C51, MARK}},
+      {0x06056918u, 0x2231, MARK}, {0x06056B22u, 0x2C51, MARK}, {0x060499AEu, 0x0D35, MARK},
+      {0x06049A1Eu, 0x0D35, MARK}},
      {{0x0602AC80u, 0x060B4CD4u}, {0x0602ADA8u, 0x060B4CACu}, {0x0602B78Cu, 0x060B4CACu}, {0x0602B790u, 0x060B4CD4u}},
      0x0602B632u, 0x0602B582u, 0x0600995Eu, 154, 0x0603400Cu, 0x06010B14u, 0x04,
-     0x06055F06u, {0x06056918u, 0x06056B22u}},
+     0x06055F06u, {0x06056918u, 0x06056B22u}, {0x060499AEu, 0x06049A1Eu}},
 };
 
 /* The pre-release build's character numbers for the two (in its base2 and battle1). */
@@ -1633,6 +1639,17 @@ int extras_override(sh2_state *s)
         s->pc += 2;
         return 1;
     }
+    if ((s->pc == a->victory_bank_set[0] || s->pc == a->victory_bank_set[1]) && be16(m->wram_h + (s->pc & 0xFFFFF)) == MARK) {
+        /* the victory screen gives the winner's figures their bank (the replaced mov.w r3,@(r0,r13)): it reloads
+           every character's palette with the select screen's loader, which puts 12, 13 and 14 in their own banks
+           (EXTRA_BANK), then its 80-colour palette over 0x2C0-0x30F */
+        uint16_t bank = (uint16_t)s->r[3];
+        x = extra_index((bank - FIGURE_BANK) / 16);
+        if (bank >= FIGURE_BANK && (bank & 15) == 0 && x >= 0) bank = EXTRA_BANK[x];
+        sh2_wr16(s, s->r[13] + s->r[0], bank);
+        s->pc += 2;
+        return 1;
+    }
     if (s->pc == a->set_anim) {
         /* the select screen's name plate: past the table's end for 12 and 13, theirs are after battle1's last */
         x = extra_index(m->wram_h[a->cursor & 0xFFFFF]);
@@ -2058,7 +2075,19 @@ void extras_frame(saturn *m)
         if (!on && e->forced_unlock) { put32(u, be32(u) & ~e->a->unlock_bit); e->forced_unlock = false; }
     }
     if (on && !e->patched_code && kernel) patch_code(m, e, true);
-    else if (!on && e->patched_code) patch_code(m, e, false);
+    else if (on && e->patched_code) {
+        /* code loaded later from the disc (the victory screen's) comes in with its words as they were. Only the
+           MARKs: their overrides do what the old instruction did, so a word that is another file's is safe */
+        bool changed = false;
+        for (int i = 0; i < 20 && e->a->words[i].addr; i++) {
+            uint8_t *p = m->wram_h + (e->a->words[i].addr & 0xFFFFF);
+            if (e->a->words[i].now == MARK && be16(p) == e->a->words[i].old) { put16(p, e->a->words[i].now); changed = true; }
+        }
+        if (changed) {
+            LOGD(SUB_CORE, "extra characters: code words re-applied (frame %u)", (unsigned)m->frame);
+            rt_bump_epoch();
+        }
+    } else if (!on && e->patched_code) patch_code(m, e, false);
     if (!e->master_tried && m->fs) {
         e->master_tried = true;
         e->master1 = read_master1(m);

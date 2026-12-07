@@ -180,18 +180,48 @@ static void draw_line(gctx *g, pt a, pt b, uint16_t color)
     }
 }
 
+/* Narrows [*j0, *j1] to the steps j where a + d * j / mlen (monotonic in j) lies in [lo, hi]. */
+static void span(int a, int d, int mlen, int lo, int hi, int *j0, int *j1)
+{
+#define SPAN_AT(j) (mlen ? a + (int)((long long)d * (j) / mlen) : a)
+    if (d == 0 || mlen == 0) {
+        if (a < lo || a > hi) *j1 = *j0 - 1;
+        return;
+    }
+    int s = *j0, e = *j1;
+    while (s <= e) {                    /* first step inside */
+        int mid = s + (e - s) / 2, p = SPAN_AT(mid);
+        if (d > 0 ? p < lo : p > hi) s = mid + 1; else e = mid - 1;
+    }
+    int f = s;
+    s = f; e = *j1;
+    while (s <= e) {                    /* last step inside */
+        int mid = s + (e - s) / 2, p = SPAN_AT(mid);
+        if (d > 0 ? p <= hi : p >= lo) s = mid + 1; else e = mid - 1;
+    }
+    *j0 = f;
+    *j1 = e;
+#undef SPAN_AT
+}
+
 /* Textured (tex != 0) or flat quad with corners A B C D in order. */
 static void draw_quad(gctx *g, const pt q[4], bool tex, bool hflip, bool vflip)
 {
     int n = imax(imax(iabs(q[3].x - q[0].x), iabs(q[3].y - q[0].y)),
                  imax(iabs(q[2].x - q[1].x), iabs(q[2].y - q[1].y)));
+    /* only the steps that land in the system clip area: a sprite zoomed far past the screen (the stage select's
+       stadium as it opens, 2026-12-07) otherwise costs every one of its off-screen points */
+    int wide = g->xoff && g->sx2 >= 319 ? g->xoff : 0, xmin = -wide, xmax = g->sx2 + wide;
     for (int i = 0; i <= n; i++) {
         pt l = {n ? q[0].x + (q[3].x - q[0].x) * i / n : q[0].x, n ? q[0].y + (q[3].y - q[0].y) * i / n : q[0].y};
         pt r = {n ? q[1].x + (q[2].x - q[1].x) * i / n : q[1].x, n ? q[1].y + (q[2].y - q[1].y) * i / n : q[1].y};
         int mlen = imax(iabs(r.x - l.x), iabs(r.y - l.y));
         int v = tex ? (i * g->th) / (n + 1) : 0;
+        int j0 = 0, j1 = mlen;
+        span(l.x, r.x - l.x, mlen, xmin, xmax, &j0, &j1);
+        if (j0 <= j1) span(l.y, r.y - l.y, mlen, 0, g->sy2, &j0, &j1);
         if (tex && vflip) v = g->th - 1 - v;
-        for (int j = 0; j <= mlen; j++) {
+        for (int j = j0; j <= j1; j++) {
             int x = mlen ? l.x + (r.x - l.x) * j / mlen : l.x;
             int y = mlen ? l.y + (r.y - l.y) * j / mlen : l.y;
             uint16_t c;
