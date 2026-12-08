@@ -31,6 +31,10 @@ typedef struct {
     int max_players;        /* most players the game handles (10, on two multitaps); the front end plugs in no more */
     int pal;                /* 1 = a PAL (50 Hz) release: Europe */
     const char *folder;     /* its folder of built files in the data folder: "saturn-bomberman-usa" */
+    uint32_t mode_addr;     /* the game's mode word (u16: 2 Normal Game, 3 Battle Game) */
+    /* The kernel's main loop waiting for the next VBlank (saturn.c, idle_hook): its yield(1) call, the VBlank
+     * tick counter, the tick the scheduler last saw, the 18 task slots, where the running task's slot is kept. */
+    uint32_t idle_call, idle_tick, idle_seen, idle_tasks, idle_current;
 } game_version;
 
 extern const game_version GAME_VERSIONS[];

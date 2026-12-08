@@ -3,6 +3,7 @@
 #include "saturn/saturn_bup.h"
 #include "saturn/saturn_extras.h"
 #include "core/fs.h"
+#include "core/thread.h"
 #include "analysis/boot.h"
 #include "core/log.h"
 #include "sh2/sh2_interp.h"
@@ -549,6 +550,32 @@ static const sh2_bus BUS = {rd8, rd16, rd32, wr8, wr16, wr32};
 
 static int hle_hook(sh2_state *s) { return bios_hle(M(s), s); }
 
+/* The kernel's main loop spins until the next VBlank (versions.c): it checks the reset buttons and yields(1),
+ * and while the other tasks wait for their tick the scheduler picks it again at once. Nothing else changes
+ * the tasks, the tick or the pad inside a scanline (interrupts are taken at the start of a line), so when the
+ * tick hasn't moved and no other task would be picked, the rest of the line is spent at once: the same game,
+ * without running the spin on the host. A task picks when its byte +80 is 2, or its word +0 is 1 and the byte
+ * 1 or 3 (USA 0x06006C70-0x06006CA8). */
+static void idle_hook(sh2_state *s)
+{
+    const game_version *v = M(s)->version;
+    if (!v || !v->idle_call || s->id != 0 || s->cycles <= 0)
+        return;
+    if (sh2_rd32(s, v->idle_tick) != sh2_rd32(s, v->idle_seen))
+        return;
+    uint32_t self = sh2_rd32(s, v->idle_current);
+    for (uint32_t i = 0, t = v->idle_tasks; i < 18; i++, t += 88) {
+        uint8_t b = sh2_rd8(s, t + 80);
+        if (t == self)
+            continue;
+        if (b == 2 || (sh2_rd32(s, t) == 1 && (b == 1 || b == 3)))
+            return;
+    }
+    M(s)->idle_lines++;
+    M(s)->idle_armed = true;
+    s->cycles = 0;
+}
+
 saturn *saturn_create(void)
 {
     saturn *m = calloc(1, sizeof *m);
@@ -590,6 +617,7 @@ saturn *saturn_create(void)
     }
     rt_dispatch_init(&m->dispatch);
     m->dispatch.hle = hle_hook;
+    m->dispatch.idle = idle_hook;
     for (int c = 0; c < 2; c++) {
         sh2_state *s = &m->cpu[c];
         sh2_reset_state(s);
@@ -660,13 +688,31 @@ static void sample_pc(saturn *m, sh2_state *s)
     m->recent_pc[s->id][m->recent_pos[s->id]++ & 31] = s->pc;
 }
 
+const char *const PROF_NAMES[PROF_COUNT] = {"master", "slave", "sound_cpu", "sound", "sound_dsp", "vdp1", "other"};
+
 static void run_cpu(saturn *m, sh2_state *s, int cycles)
 {
+    uint64_t t0, v0;
     if (s->sleeping)
         return;
+    t0 = m->prof ? sbpc_now_ns() : 0;
+    v0 = m->prof_ns[PROF_VDP1] + m->prof_ns[PROF_SOUND_CPU];
     s->cycles += cycles;
-    rt_run(s);
+    if (s->id == 0 && m->idle_pc && s->pc == m->idle_pc && sh2_rd32(s, m->version->idle_tick) == m->idle_tick_seen) {
+        /* Still waiting (idle_hook): no interrupt moved the CPU and the tick is the same, so the line would
+           only run the scheduler's pass and the main loop's yield again. Spend it without running them. */
+        if (s->cycles > 0) { s->total_cycles += (uint64_t)s->cycles; s->cycles = 0; }
+        m->idle_lines++;
+    } else {
+        m->idle_armed = false;
+        rt_run(s);
+        m->idle_pc = s->id == 0 && m->idle_armed ? s->pc : 0;
+        if (m->idle_pc) m->idle_tick_seen = sh2_rd32(s, m->version->idle_tick);
+    }
     sample_pc(m, s);
+    if (m->prof)   /* a VDP1 draw started by a register write runs inside the CPU's time: count it once */
+        m->prof_ns[s->id ? PROF_SLAVE : PROF_MASTER] += sbpc_now_ns() - t0 -
+                                                        (m->prof_ns[PROF_VDP1] + m->prof_ns[PROF_SOUND_CPU] - v0);
 }
 
 /* Diagnostics: VDP2 features the renderer doesn't draw yet, checked once per frame, so a long
@@ -691,10 +737,10 @@ static void vdp2_feature_survey(saturn *m)
     on[0] = (bgon & 0x30) != 0;
     on[1] = ((R(0xD8) | R(0xDC)) & 0x8000) != 0 && ((R(0xD0) | R(0xD2) | R(0xD4) | R(0xD6)) & 0x0A0A) != 0;
     on[2] = R(0x9A) != 0;
-    on[3] = (R(0x98) & 0x0303) != 0;
+    on[3] = false;   /* NBG0/1 zoom is drawn (saturn_vdp2.c, nbg.zoomed) */
     on[4] = (R(0x22) & 0x1F) != 0;
-    on[5] = (R(0xE2) & 0x13F) != 0;
-    on[6] = (R(0xE0) & 0xF) >= 2 && (R(0xE0) & 0xF) <= 7 && !(R(0xE0) & 0x10) && (R(0xE2) & 0x100) != 0;
+    on[5] = false;   /* normal shadow is drawn (saturn_vdp2.c, g_spr_shadow) */
+    on[6] = false;   /* MSB shadow is drawn too */
     on[7] = cc_dot;
     on[8] = (ccctl & 0x20) != 0 && R(0xE8) != 0;
     on[9] = (ccctl & 0x400) != 0;
@@ -770,6 +816,8 @@ void saturn_backup_flush(saturn *m)
 
 void saturn_run_frame(saturn *m)
 {
+    uint64_t f0 = m->prof ? sbpc_now_ns() : 0, p0 = 0;
+    for (int i = 0; i < PROF_OTHER; i++) p0 += m->prof_ns[i];
     /* Save half a second after the last change, so a burst of writes becomes one file write. */
     if (m->backup_dirty && m->backup_path[0] && ++m->backup_quiet >= 30)
         saturn_backup_flush(m);
@@ -804,7 +852,12 @@ void saturn_run_frame(saturn *m)
         m->hblank = false;
 
         run_cpu(m, &m->cpu[0], m->cycles_per_line);
-        scsp_run_line(m, (double)lines * saturn_fps(m));
+        {
+            uint64_t s0 = m->prof ? sbpc_now_ns() : 0, c0 = m->prof_ns[PROF_SOUND_CPU] + m->prof_ns[PROF_SOUND_DSP];
+            scsp_run_line(m, (double)lines * saturn_fps(m));
+            if (m->prof)
+                m->prof_ns[PROF_SOUND] += sbpc_now_ns() - s0 - (m->prof_ns[PROF_SOUND_CPU] + m->prof_ns[PROF_SOUND_DSP] - c0);
+        }
         frt_update(m, &m->cpu[0]);
         wdt_update(m, &m->cpu[0]);
         dmac_update(m, &m->cpu[0]);
@@ -821,6 +874,11 @@ void saturn_run_frame(saturn *m)
     }
     m->frame++;
     rt_bump_epoch();   /* recompiled code is re-checked against memory every frame */
+    if (m->prof) {
+        uint64_t p1 = 0;
+        for (int i = 0; i < PROF_OTHER; i++) p1 += m->prof_ns[i];
+        m->prof_ns[PROF_OTHER] += sbpc_now_ns() - f0 - (p1 - p0);
+    }
 }
 
 /* ---- report --------------------------------------------------------------------------------------------- */
@@ -1021,4 +1079,13 @@ void saturn_report(saturn *m, FILE *f)
     for (int i = 0; i < 32; i++)
         fprintf(f, "%s%08X", i % 8 ? " " : "\n  ", (unsigned)m->recent_pc[0][(m->recent_pos[0] + i) & 31]);
     fprintf(f, "\n");
+}
+
+/* The game is in the Normal Game: its mode word (game_version.mode_addr) is 2. */
+bool saturn_normal_game(const saturn *m)
+{
+    uint32_t a = m->version ? m->version->mode_addr : 0;
+    if (!a || (a & 0x0FF00000u) != 0x06000000u) return false;
+    a &= 0xFFFFE;
+    return (m->wram_h[a] << 8 | m->wram_h[a + 1]) == 2;
 }

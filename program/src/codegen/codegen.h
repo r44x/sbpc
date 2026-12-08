@@ -16,7 +16,7 @@
 
 /* Bump whenever the analysis or the generated code changes: builds made by an older generator are
  * redone by the launcher's Play button. */
-#define SBPC_CODEGEN_VERSION 5
+#define SBPC_CODEGEN_VERSION 6
 
 #include "analysis/analyse.h"
 
@@ -36,6 +36,7 @@ typedef struct {
     const char *module;       /* "kernel" -> files gen_kernel_*.c */
     const char *source_hash;  /* disc data hash, stored in the module */
     int funcs_per_file;       /* default 400 */
+    uint32_t idle_call;       /* a call where the game waits with nothing to do: sbpc_rt.idle runs first (0: none) */
 } cg_options;
 
 /* Writes <out_dir>/gen_<module>.h, gen_<module>_NNN.c and gen_<module>_table.c.

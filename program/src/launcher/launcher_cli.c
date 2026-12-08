@@ -689,7 +689,7 @@ bool launcher_build(const char *cue, bool verbose, char *msg, size_t cap)
         analysis a;
         boot_info bi;
         cg_stats st;
-        cg_options opt = {m->name, id.data_sha1, 400};
+        cg_options opt = {m->name, id.data_sha1, 400, strcmp(m->name, "kernel") == 0 ? id.version->idle_call : 0};
         uint32_t entry;
         char dir[SBPC_PATH_MAX];
 
@@ -1169,16 +1169,27 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
     FILE *ftimes = getenv("SBPC_FRAME_TIMES") ? fs_open(getenv("SBPC_FRAME_TIMES"), "w") : NULL;
     int ft_every = getenv("SBPC_FRAME_TIMES_EVERY") ? atoi(getenv("SBPC_FRAME_TIMES_EVERY")) : 300;
     if (ft_every < 1) ft_every = 300;
-    uint64_t ft_at = sbpc_now_ns(), ft_native = m->dispatch.native_calls, ft_interp = m->dispatch.interp_steps, ft_render = 0;
-    if (ftimes) fprintf(ftimes, "frame\tms_per_frame\trender_ms\tnative_calls\tinterp_steps\n");
+    uint64_t ft_idle = m->idle_lines, ft_at = sbpc_now_ns(), ft_native = m->dispatch.native_calls, ft_interp = m->dispatch.interp_steps, ft_render = 0;
+    if (ftimes) {
+        m->prof = true;   /* and each part of the machine's share (ms a frame) */
+        memset(m->prof_ns, 0, sizeof m->prof_ns);
+        fprintf(ftimes, "frame\tms_per_frame\trender_ms\tnative_calls\tinterp_steps");
+        for (int k = 0; k < PROF_COUNT; k++) fprintf(ftimes, "\t%s_ms", PROF_NAMES[k]);
+        fprintf(ftimes, "\tidle_lines\n");
+    }
     for (int i = 0; i < frames; i++) {
         bool replayed = false;
         g_hist_on = g_hist && i >= frames - 30;
         if (ftimes && i > 0 && i % ft_every == 0) {
             uint64_t now = sbpc_now_ns();
-            fprintf(ftimes, "%d\t%.3f\t%.3f\t%llu\t%llu\n", i, (double)(now - ft_at) / (ft_every * 1e6),
+            fprintf(ftimes, "%d\t%.3f\t%.3f\t%llu\t%llu", i, (double)(now - ft_at) / (ft_every * 1e6),
                     (double)ft_render / (ft_every * 1e6),
                     (unsigned long long)(m->dispatch.native_calls - ft_native), (unsigned long long)(m->dispatch.interp_steps - ft_interp));
+            for (int k = 0; k < PROF_COUNT; k++) fprintf(ftimes, "\t%.3f", (double)m->prof_ns[k] / (ft_every * 1e6));
+            fprintf(ftimes, "\t%.1f", (double)(m->idle_lines - ft_idle) / ft_every);
+            ft_idle = m->idle_lines;
+            fprintf(ftimes, "\n");
+            memset(m->prof_ns, 0, sizeof m->prof_ns);
             fflush(ftimes);
             ft_at = now;
             ft_native = m->dispatch.native_calls;

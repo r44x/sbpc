@@ -4,7 +4,7 @@
  * Windows: rectangle windows 0/1 and the sprite window, AND/OR logic, for NBG0-3, sprites and
  * colour calculation.
  * Special priority (SFPRMD) per cell and per dot; the line colour screen as the colour calculation partner (LNCLEN).
- * Not yet: rotation backgrounds (RBG0/1), zoom, line scroll, line windows, shadow, per-dot and
+ * Not yet: rotation backgrounds (RBG0/1), line scroll, line windows, per-dot and
  * colour-MSB colour calculation modes for NBG layers. Double-density interlace shows both fields
  * at once (448 lines; background layers are read line by line, sprites from the matching VDP1 field). */
 #include "saturn/saturn.h"
@@ -57,6 +57,10 @@ typedef struct {
     int pwsh, phsh, cwsh;     /* log2 of the plane's width and height in pixels, and of the cell size: the
                                  per-pixel lookup shifts instead of dividing (it runs for every dot of a frame) */
     int scx, scy;
+    /* NBG0/1 zoom (coordinate increments ZMXIN/ZMXDN, ZMYIN/ZMYDN): the map dot under screen x is
+       scroll + x * increment, in 1/256ths with the scroll's fraction (SCXDN/SCYDN, bits 15:8) */
+    bool zoomed;
+    int zx, zy, scx8, scy8;
     int pal_off;              /* CRAM offset in colours */
     uint16_t supp;            /* PNC supplement bits 9:0 */
     bool cnsm;
@@ -110,6 +114,16 @@ static void setup(const saturn *m, nbg *n, int i)
     static const uint16_t scr[4][2] = {{0x70, 0x74}, {0x80, 0x84}, {0x90, 0x92}, {0x94, 0x96}};
     n->scx = rg(m, scr[i][0]) & 0x7FF;
     n->scy = rg(m, scr[i][1]) & 0x7FF;
+    if (i < 2) {   /* NBG0 0x70-0x7E, NBG1 0x80-0x8E: SCXIN SCXDN SCYIN SCYDN ZMXIN ZMXDN ZMYIN ZMYDN */
+        uint16_t b = (uint16_t)(0x70 + i * 0x10);
+        n->zx = (rg(m, b + 8) & 7) << 8 | rg(m, b + 10) >> 8;
+        n->zy = (rg(m, b + 12) & 7) << 8 | rg(m, b + 14) >> 8;
+        if (!n->zx) n->zx = 0x100;   /* never set: 1:1, as before zoom was drawn */
+        if (!n->zy) n->zy = 0x100;
+        n->zoomed = n->zx != 0x100 || n->zy != 0x100;
+        n->scx8 = n->scx << 8 | rg(m, b + 2) >> 8;
+        n->scy8 = n->scy << 8 | rg(m, b + 6) >> 8;
+    }
     uint16_t pr = rg(m, i < 2 ? 0xF8 : 0xFA);
     n->prio = (pr >> ((i & 1) * 8)) & 7;
     n->pal_off = (int)((rg(m, 0xE4) >> (i * 4)) & 7) << 8;
@@ -133,6 +147,11 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
 {
     int sx = x + n->scx, sy = y + n->scy;
     uint32_t cellbytes;
+    if (n->zoomed) {   /* floor(v / 256), x can be negative in the 16:9 sides */
+        int vx = n->scx8 + x * n->zx, vy = n->scy8 + y * n->zy;
+        sx = vx >= 0 ? vx >> 8 : -((255 - vx) >> 8);
+        sy = vy >= 0 ? vy >> 8 : -((255 - vy) >> 8);
+    }
     uint32_t addr;
     int cx, cy;
     uint32_t dot = 0;
@@ -247,6 +266,15 @@ static int layer_prio(const nbg *n)
  * (CCCTL SPCCEN plus the SPCTL SPCCCS condition) and its ratio (CCRSA-D, picked by the dot's CC bits). */
 static SBPC_THREAD_LOCAL bool g_spr_cc;
 static SBPC_THREAD_LOCAL int g_spr_ratio;
+/* Shadow (VDP2 manual, chapter 14), for the last dot sprite_pixel() returned. Shadow halves the brightness of
+ * the picture after colour calculation and colour offset, where the shadow dot has the highest priority:
+ *   - normal shadow: the colour code is the type's largest but one (0x7FE, 0x3FE, 0x1FE; 8-bit types 0x7E, 0x3E,
+ *     0xFE). Not drawn; shades the layer beneath if its SDCTL bit is on (bits 0-3 NBG0-3, bit 5 the back screen);
+ *   - MSB shadow (types 2-7, no sprite window, MSB set by VDP1's MSB-on mode): with other bits set, a sprite
+ *     shadow: the sprite dot itself, shaded; all others 0, a transparent shadow: with TPSDSL (bit 8) on, at
+ *     sprite register 0's priority, it shades the layer beneath like a normal shadow. */
+enum { SHADOW_NONE, SHADOW_NORMAL, SHADOW_SPRITE, SHADOW_TRANSPARENT };
+static SBPC_THREAD_LOCAL int g_spr_shadow;
 
 /* The frame buffer row behind display line sy. Double-density interlace (TVMD LSMD = 3) shows 448 lines:
  * the shown frame buffer holds one parity (two lines per row) and the previous field the other. */
@@ -288,6 +316,7 @@ static bool sprite_pixel(const saturn *m, int sx, int sy, bool hires, uint32_t *
     if (b8) { if (fx >= 1024) return false; data = fb[(size_t)sy * 1024 + fx]; }
     else { if (fx >= 512) return false; data = (uint32_t)(fb[((size_t)sy * 512 + fx) * 2] << 8 | fb[((size_t)sy * 512 + fx) * 2 + 1]); }
     g_spr_cc = false;
+    g_spr_shadow = SHADOW_NONE;
     if (!b8 && (spctl & 0x20) && (data & 0x8000)) {     /* SPCLMD: MSB set = direct RGB sprite */
         *col = rgb555((uint16_t)data);
         *prio = (rg(m, 0xF0) & 7);
@@ -297,6 +326,11 @@ static bool sprite_pixel(const saturn *m, int sx, int sy, bool hires, uint32_t *
     if (!b8) {
         /* types 2-7 have a shadow / sprite-window bit (SD) at bit 15 */
         if (type >= 2 && (data & 0x8000) && (spctl & 0x10)) return false;   /* sprite window dot */
+        if (type >= 2 && (data & 0x8000)) {   /* MSB shadow */
+            if (data != 0x8000) g_spr_shadow = SHADOW_SPRITE;
+            else if (!(rg(m, 0xE2) & 0x100)) return false;
+            else { g_spr_shadow = SHADOW_TRANSPARENT; *prio = rg(m, 0xF0) & 7; return true; }
+        }
         switch (type) {
         case 0: pri_idx = (int)((data >> 14) & 3); cc_idx = (int)((data >> 11) & 7); dot = (int)(data & 0x7FF); break;
         case 1: pri_idx = (int)((data >> 13) & 7); cc_idx = (int)((data >> 11) & 3); dot = (int)(data & 0x7FF); break;
@@ -324,6 +358,11 @@ static bool sprite_pixel(const saturn *m, int sx, int sy, bool hires, uint32_t *
     uint16_t pr = rg(m, 0xF0 + (pri_idx >> 1) * 2);
     uint32_t cidx = (uint32_t)(((rg(m, 0xE6) >> 4) & 7) << 8) + (uint32_t)dot;
     *prio = (pr >> ((pri_idx & 1) * 8)) & 7;
+    {   /* the dot code's width per type */
+        static const uint16_t width16[8] = {0x7FF, 0x7FF, 0x7FF, 0x7FF, 0x3FF, 0x7FF, 0x3FF, 0x1FF};
+        static const uint16_t width8[8] = {0x7F, 0x3F, 0x3F, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF};
+        if (dot == (b8 ? width8[type & 7] : width16[type & 7]) - 1) { g_spr_shadow = SHADOW_NORMAL; return true; }
+    }
     *col = cram_color(m, cidx);
     if (rg(m, 0xEC) & 0x40) {                          /* SPCCEN */
         int ccn = (spctl >> 8) & 7, cond = (spctl >> 12) & 3;
@@ -526,6 +565,210 @@ static int mirror_edge(const saturn *m, const nbg *n, int W, int H, int ext, int
     return dense * 10 >= samples * 8 * 3 ? e : MIRROR_NONE;
 }
 
+/* ---- widescreen stage sides (Normal Game) ------------------------------------------------------------
+ * A world's stages share one map per layer (world 1: stages 1-1 and 1-2 one above the other, the next room to
+ * their right), surrounded by filler cells (the animated sea on NBG2; transparency on the soft-block layer).
+ * Each stage's art reaches some way past the 4:3 edge (stage 1-1's castle walls, 40 pixels), then the filler
+ * starts. What each side shows is decided per 8-line row of the map, from the whole map rather than the
+ * lines on screen, so it doesn't change as the camera moves:
+ *   - a row whose outermost column is art (a neighbouring room) is drawn as it is;
+ *   - a row whose art ends before the side's edge shows the art mirrored at the layer's edge (the edge most
+ *     rows end at), or nothing when the layer is sparse there (soft blocks, bombs);
+ *   - a row of filler all the way in is drawn as it is.
+ * The layer holding the soft blocks (the user, 2026-12-07: only scenery is extended, never what the player
+ * interacts with) is never mirrored, only drawn as its map has it (stage 1-6's arena crosses the 4:3 edge, so
+ * its last column of blocks is real); it is the one made of a few kinds of cells.
+ * Sprites wholly past the 4:3 edge are not drawn (saturn_vdp1.c, draw_quad): a cannon waiting there is out
+ * of sight on a TV. The game's mode word says when it is in the Normal Game (game_version.mode_addr: 2). */
+enum { STAGE_ROW_ASIS, STAGE_ROW_MIRROR, STAGE_ROW_EMPTY, STAGE_ROW_PLAIN /* as the map has it, never mirrored */ };
+#define STAGE_BLOCK_KINDS 16 /* a layer of at most this many kinds of cells holds the soft blocks (a block is 2x2
+                                cells: 4 in stages 1-1, 1-2 on NBG0 and 1-6 on NBG1; scenery layers have hundreds) */
+#define STAGE_CELLS 4096     /* hash table size for the cells counted over a map (a 128x128-cell map at most
+                                has 16384; past this many kinds, the rest are not counted) */
+
+/* The map's filler: transparency and the most common cells, sampled at every cell over the whole map, until
+ * they cover half of it, and any other cell of 5% or more (at most FILL_CELLS). Returns how many cells, and in
+ * *kinds how many kinds of drawn cells the map has. */
+/* The pattern name of the cell at map dot (sx, sy), as nbg_pixel() reports it in g_cell_pn (a cell layer). */
+static uint32_t stage_cell_pn(const saturn *m, const nbg *n, int sx, int sy)
+{
+    int cols = n->big_char ? 32 : 64;
+    sx &= (2 << n->pwsh) - 1;
+    sy &= (2 << n->phsh) - 1;
+    int plane = (sx >> n->pwsh) + (sy >> n->phsh) * 2;
+    int px = sx & ((1 << n->pwsh) - 1), py = sy & ((1 << n->phsh) - 1);
+    int page = (px >> 9) + (py >> 9) * n->pw;
+    int nx = (px & 511) >> n->cwsh, ny = (py & 511) >> n->cwsh;
+    uint32_t pagebytes = (uint32_t)(cols * cols) * (n->two_word ? 4u : 2u);
+    uint32_t a = n->plane[plane] + (uint32_t)page * pagebytes + (uint32_t)(ny * cols + nx) * (n->two_word ? 4u : 2u);
+    return n->two_word ? (uint32_t)vw(m, a) << 16 | vw(m, a + 2) : vw(m, a);
+}
+
+static int stage_filler(const saturn *m, const nbg *n, uint32_t *fill, int *kinds)
+{
+    /* a hash table of cells: how many drawn samples each has, and which of its (up to 4) 8x8 quarters were
+       looked at and are drawn at the sample point: a dot is decoded once per kind of cell, not per sample */
+    static SBPC_THREAD_LOCAL uint32_t cell[STAGE_CELLS], count[STAGE_CELLS];
+    static SBPC_THREAD_LOCAL uint8_t used[STAGE_CELLS], seen[STAGE_CELLS], drawn[STAGE_CELLS];
+    int mw = 2 << n->pwsh, mh = 2 << n->phsh, nfill = 0, total = 0, covered = 0;
+    uint32_t c;
+    memset(count, 0, sizeof count);
+    memset(used, 0, sizeof used);
+    for (int y = 4; y < mh; y += 8)
+        for (int x = 4; x < mw; x += 8) {
+            uint32_t pn = stage_cell_pn(m, n, x, y), h = (pn * 2654435761u) >> 20, probe = 0;
+            int q = n->big_char ? ((y >> 3) & 1) * 2 + ((x >> 3) & 1) : 0;
+            total++;
+            while (used[h] && cell[h] != pn && ++probe < STAGE_CELLS) h = (h + 1) & (STAGE_CELLS - 1);
+            if (probe == STAGE_CELLS) {   /* table full: decode this one */
+                if (!nbg_pixel(m, n, x - n->scx, y - n->scy, &c)) covered++;
+                continue;
+            }
+            if (!used[h]) { used[h] = 1; cell[h] = pn; seen[h] = drawn[h] = 0; }
+            if (!(seen[h] & (1 << q))) {
+                seen[h] |= (uint8_t)(1 << q);
+                if (nbg_pixel(m, n, x - n->scx, y - n->scy, &c)) drawn[h] |= (uint8_t)(1 << q);
+            }
+            if (!(drawn[h] & (1 << q))) { covered++; continue; }
+            if (!count[h]) (*kinds)++;
+            count[h]++;
+        }
+    while (nfill < FILL_CELLS) {
+        int best = -1;
+        for (int j = 0; j < STAGE_CELLS; j++)
+            if (count[j] && (best < 0 || count[j] > count[best])) best = j;
+        if (best < 0 || (covered * 2 >= total && count[best] * 20 < (uint32_t)total)) break;
+        fill[nfill++] = cell[best];
+        covered += (int)count[best];
+        count[best] = 0;
+    }
+    return nfill;
+}
+
+/* Map line y (screen y relative to the scroll), column gx: filler? */
+static bool stage_is_filler(const saturn *m, const nbg *n, int gx, int y, const uint32_t *fill, int nfill)
+{
+    uint32_t c;
+    int j = 0;
+    if (!nbg_pixel(m, n, gx, y, &c)) return true;
+    while (j < nfill && fill[j] != g_cell_pn) j++;
+    return j < nfill;
+}
+
+/* How many columns from gx on, going dir, are filler on line y: the rest of the cell when the cell is a filler
+ * one (so the search moves a cell at a time), 1 for a transparent dot, 0 for art. */
+static int stage_filler_run(const saturn *m, const nbg *n, int gx, int y, int dir, const uint32_t *fill, int nfill)
+{
+    uint32_t c;
+    int j = 0, cw = 1 << n->cwsh, cx;
+    if (!nbg_pixel(m, n, gx, y, &c)) {
+        if (g_cell_pn == CELL_NONE) return 1;
+        while (j < nfill && fill[j] != g_cell_pn) j++;
+        if (j == nfill) return 1;
+    } else {
+        while (j < nfill && fill[j] != g_cell_pn) j++;
+        if (j == nfill) return 0;
+    }
+    cx = (gx + n->scx) & (cw - 1);   /* the column within its cell */
+    return dir > 0 ? cw - cx : cx + 1;
+}
+
+/* Layer n's side (dir -1 left, +1 right): row[] for every 8-line map row, and the edge mirrored rows reflect
+ * at (MIRROR_NONE when none is mirrored). */
+static int stage_side(const saturn *m, const nbg *n, int W, int ext, int dir, const uint32_t *fill, int nfill,
+                      uint8_t *row)
+{
+    int outer = dir < 0 ? -ext : W + ext - 1, inner = dir < 0 ? 8 : W - 9;
+    int mh = 2 << n->phsh, rows = mh >> 3, hist[512] = {0}, e, best = -1, dense = 0, samples = 0;
+    if (rows > 256) rows = 256;
+    for (int r = 0; r < rows; r++) {
+        int y0 = r * 8 + 2 - n->scy, y1 = r * 8 + 6 - n->scy;   /* two lines of the row (the map wraps) */
+        row[r] = STAGE_ROW_ASIS;
+        if (!stage_is_filler(m, n, outer, y0, fill, nfill) || !stage_is_filler(m, n, outer, y1, fill, nfill))
+            continue;   /* art at the side's edge: a neighbouring room, drawn as it is */
+        for (e = outer; dir < 0 ? e < inner : e > inner;) {   /* inwards, a filler cell at a time */
+            int r0 = stage_filler_run(m, n, e, y0, -dir, fill, nfill), r1 = r0 ? stage_filler_run(m, n, e, y1, -dir, fill, nfill) : 0;
+            if (!r0 || !r1) break;
+            e -= dir * (r0 < r1 ? r0 : r1);
+        }
+        if (dir < 0 ? e >= inner : e <= inner) continue;   /* filler all the way in */
+        row[r] = STAGE_ROW_MIRROR;
+        hist[(e + ext) & 511]++;
+    }
+    for (int k = 0; k < 512; k++)   /* the edge most rows end at */
+        if (hist[k] && (best < 0 || hist[k] > hist[best])) best = k;
+    if (best < 0) return MIRROR_NONE;
+    e = best - ext;
+    for (int r = 0; r < rows; r++)   /* solid where it ends: 30% of the mirrored rows' lines drawn */
+        if (row[r] == STAGE_ROW_MIRROR)
+            for (int i = 0; i < 8; i++) {
+                uint32_t c;
+                samples += 2;
+                dense += nbg_pixel(m, n, e - dir * i, r * 8 + 2 - n->scy, &c);
+                dense += nbg_pixel(m, n, e - dir * i, r * 8 + 6 - n->scy, &c);
+            }
+    if (dense * 10 < samples * 3)
+        for (int r = 0; r < rows; r++)
+            if (row[r] == STAGE_ROW_MIRROR) row[r] = STAGE_ROW_EMPTY;
+    return e;
+}
+
+/* What layer n's sides are read from: its registers, the horizontal scroll and every word of its map (the
+ * name tables of its four planes, at most 256 KB; a few tens of microseconds). The sides are read again only
+ * when this changes: a new stage, a soft block breaking, an animated cell. */
+static uint64_t stage_signature(const saturn *m, const nbg *n, int W, int ext)
+{
+    uint64_t h = 1469598103934665603ull;
+    int cols = n->big_char ? 32 : 64;
+    uint32_t bytes = (uint32_t)(n->pw * n->ph) * (uint32_t)(cols * cols) * (n->two_word ? 4u : 2u);
+    const int conf[] = {n->on, n->bitmap, n->two_word, n->big_char, n->trans_on, n->ccn, n->pw, n->ph, n->pwsh,
+                        n->phsh, n->cwsh, n->scx, n->supp, n->cnsm, W, ext, n->zx, n->zy};
+#define SIG_MIX(v) (h = (h ^ (uint64_t)(uint32_t)(v)) * 1099511628211ull)
+    for (size_t k = 0; k < sizeof conf / sizeof conf[0]; k++) SIG_MIX(conf[k]);
+    if (!n->on || n->bitmap) return h | 1;
+    for (int p = 0; p < 4; p++) {
+        uint32_t a = n->plane[p] & 0x7FFFC;
+        SIG_MIX(a);
+        if (p && n->plane[p] == n->plane[p - 1]) continue;   /* the same plane again */
+        for (uint32_t o = 0; o < bytes; o += 4) {
+            const uint8_t *q = m->vdp2_vram + ((a + o) & 0x7FFFC);
+            SIG_MIX((uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]);
+        }
+    }
+#undef SIG_MIX
+    return h | 1;
+}
+
+/* Reads a layer's sides again when its map or registers changed (stage_signature). */
+static void stage_scan(saturn *m, const nbg *bg, int W, int ext)
+{
+    for (int i = 0; i < 4; i++) {
+        uint32_t fill[FILL_CELLS];
+        int nfill, kinds = 0;
+        uint64_t sig = stage_signature(m, &bg[i], W, ext);
+        if (sig == m->stage_sig[i]) continue;
+        m->stage_sig[i] = sig;
+        if (bg[i].zoomed) {   /* zoomed (stage 5-1's NBG1 at half size): its map as it is */
+            memset(m->stage_row[i], STAGE_ROW_PLAIN, sizeof m->stage_row[i]);
+            m->stage_edge[i][0] = m->stage_edge[i][1] = MIRROR_NONE;
+            continue;
+        }
+        if (!bg[i].on || bg[i].bitmap) {
+            memset(m->stage_row[i], STAGE_ROW_ASIS, sizeof m->stage_row[i]);
+            m->stage_edge[i][0] = m->stage_edge[i][1] = MIRROR_NONE;
+            continue;
+        }
+        nfill = stage_filler(m, &bg[i], fill, &kinds);
+        if (kinds > 0 && kinds <= STAGE_BLOCK_KINDS) {   /* the soft blocks: never mirrored */
+            memset(m->stage_row[i], STAGE_ROW_PLAIN, sizeof m->stage_row[i]);
+            m->stage_edge[i][0] = m->stage_edge[i][1] = MIRROR_NONE;
+            continue;
+        }
+        for (int side = 0; side < 2; side++)
+            m->stage_edge[i][side] = stage_side(m, &bg[i], W, ext, side ? 1 : -1, fill, nfill, m->stage_row[i][side]);
+    }
+}
+
 /* One picture's drawing, shared by the tasks that draw it (sbpc_parallel): the registers read once, then each
  * band of lines on its own. */
 typedef struct {
@@ -540,6 +783,9 @@ typedef struct {
     win_regs wr;
     int mir_lo[4], mir_hi[4];   /* per layer: the picture edges to mirror at, or MIRROR_NONE */
     int mtask[8], nmtask;       /* the edges to look for: 2 * layer + side */
+    bool stage;                 /* a Normal Game stage: its bounds are the 4:3 picture (see stage_bounds) */
+    uint16_t sdctl;             /* SDCTL: the layers a normal-shadow sprite dot darkens */
+    int smask[4];               /* stage: each layer's map height - 1 (its rows: STAGE_ROW_* in m->stage_row) */
 } render_job;
 
 #define BAND 8   /* lines per drawing task */
@@ -580,7 +826,7 @@ static void band_task(void *ctx, int b)
              * The runner-up is kept for colour calculation. */
             uint32_t second = back;
             int best2 = 0, top = -1, ratio_top = 0;
-            bool cc_top = false, sw = windows && sprite_window(m, x, y, hires);
+            bool cc_top = false, shade = false, sw = windows && sprite_window(m, x, y, hires);
             for (int i = 3; i >= 0; i--) {
                 uint32_t c;
                 int pr;
@@ -589,9 +835,16 @@ static void band_task(void *ctx, int b)
                 if (windows && win_hidden(wrp, wrp->ctl[i], gx, y, sw)) continue;
                 {   /* past a picture's edge in the 16:9 sides: its mirror image (also over a flat border
                      * column of up to 8 pixels inside the 4:3 picture, which overscan would hide) */
-                    int sx = gx, sy = y;
-                    if (mir_lo[i] != MIRROR_NONE && gx < mir_lo[i] && gx < 8) sx = 2 * mir_lo[i] - 1 - gx;
-                    else if (mir_hi[i] != MIRROR_NONE && gx > mir_hi[i] && gx >= W - 8) sx = 2 * mir_hi[i] + 1 - gx;
+                    int sx = gx, sy = y, lo = mir_lo[i], hi = mir_hi[i];
+                    if (j->stage && (gx < 8 || gx >= W - 8)) {   /* a stage: what this map row shows there */
+                        int side = gx >= W / 2;
+                        uint8_t row = m->stage_row[i][side][((y + bg[i].scy) & j->smask[i]) >> 3];
+                        if (row == STAGE_ROW_EMPTY && (gx < 0 || gx >= W)) continue;
+                        if (row == STAGE_ROW_MIRROR) *(side ? &hi : &lo) = m->stage_edge[i][side];
+                        if (row == STAGE_ROW_PLAIN) lo = hi = MIRROR_NONE;
+                    }
+                    if (lo != MIRROR_NONE && gx < lo && gx < 8) sx = 2 * lo - 1 - gx;
+                    else if (hi != MIRROR_NONE && gx > hi && gx >= W - 8) sx = 2 * hi + 1 - gx;
                     if (i == 0 && park_zoom != 65536) {   /* the Bomber Stadium park, larger (see above) */
                         sx = W / 2 + (int)(((int64_t)(gx - W / 2) * park_zoom) >> 16);
                         sy = H / 2 + (int)(((int64_t)(y - H / 2) * park_zoom) >> 16);
@@ -611,9 +864,13 @@ static void band_task(void *ctx, int b)
             }
             {
                 uint32_t c; int p;
-                if (show_sprites && !(windows && win_hidden(wrp, wrp->ctl[4], gx, y, sw)) &&
+                if (show_sprites &&
+                    !(windows && win_hidden(wrp, wrp->ctl[4], gx, y, sw)) &&
                     sprite_pixel(m, x, y, hires, &c, &p) && p > 0) {
-                    if (p >= best) {
+                    if (g_spr_shadow == SHADOW_NORMAL || g_spr_shadow == SHADOW_TRANSPARENT) {
+                        shade = p >= best && ((j->sdctl >> (top < 0 ? 5 : top)) & 1);
+                    } else if (p >= best) {
+                        shade = g_spr_shadow == SHADOW_SPRITE;
                         second = col; best2 = best; best = p; col = c; top = 4;
                         cc_top = g_spr_cc; ratio_top = g_spr_ratio;
                     }
@@ -625,7 +882,8 @@ static void band_task(void *ctx, int b)
                     second = line_color(m, ccp, y);
                 col = color_calc(ccp, col, second, ratio_top);
             }
-            out[y * OW + x] = offset_color(m, col);
+            col = offset_color(m, col);
+            out[y * OW + x] = shade ? (col & 0xFF000000u) | ((col >> 1) & 0x007F7F7Fu) : col;
         }
     }
 }
@@ -698,6 +956,13 @@ void saturn_render(saturn *m, uint32_t *out, int *w, int *h)
                 j->mtask[j->nmtask++] = 2 * i;
                 j->mtask[j->nmtask++] = 2 * i + 1;
             }
+        }
+        j->sdctl = rg(m, 0xE2);
+        j->stage = ext && ext_fill && saturn_normal_game(m);
+        if (j->stage) {   /* the stage's map instead of looking for picture edges */
+            j->nmtask = 0;
+            stage_scan(m, bg, W, ext);
+            for (int i = 0; i < 4; i++) j->smask[i] = (2 << bg[i].phsh) - 1;
         }
         sbpc_parallel(j->nmtask, mirror_task, j);
     }

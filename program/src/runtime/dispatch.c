@@ -186,6 +186,12 @@ static int api_verify(sh2_state *s, const sbpc_code *c, uint32_t *ok)
     return 0;
 }
 
-static const sbpc_rt API = {api_call, api_trap, &g_epoch, api_verify};
+static void api_idle(sh2_state *s)
+{
+    rt_dispatch *d = s->dispatch;
+    if (d && d->idle) d->idle(s);
+}
+
+static const sbpc_rt API = {api_call, api_trap, &g_epoch, api_verify, api_idle};
 
 const sbpc_rt *rt_api(void) { return &API; }

@@ -27,6 +27,7 @@ typedef struct {
     /* Optional: game functions replaced at run time (extra characters). Returns 1 if it ran s->pc. */
     int (*override)(sh2_state *s);
     void (*on_interp)(sh2_state *s); /* developer hook: called before each interpreted instruction */
+    void (*idle)(sh2_state *s);   /* optional: sbpc_rt.idle (the game waiting with nothing to do) */
 } rt_dispatch;
 
 void rt_dispatch_init(rt_dispatch *d);

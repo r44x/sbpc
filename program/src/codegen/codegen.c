@@ -99,6 +99,7 @@ typedef struct {
     code_range *ranges;  /* per function, for the runtime's code check */
     FILE *f;
     cg_stats *st;
+    uint32_t idle_call;
 } cg;
 
 typedef struct {
@@ -270,6 +271,8 @@ static void emit_call(cg *c, const fn_ctx *fc, uint32_t pc, const char *target_e
                       bool known, uint32_t k)
 {
     uint32_t ret = pc + 4;
+    if (pc == c->idle_call)
+        out(c, "    sbpc_rt_api->idle(s);\n");
     out(c, "    { uint32_t t = %s; s->pr = 0x%08Xu;\n", target_expr, (unsigned)ret);
     if (!emit_slot(c, pc)) {
         out(c, "    }\n");
@@ -449,6 +452,7 @@ bool cg_generate(analysis *a, const cg_options *opt, const char *out_dir, cg_sta
     memset(st, 0, sizeof *st);
     c.a = a;
     c.st = st;
+    c.idle_call = opt->idle_call;
     for (int i = 0; i < a->nfuncs; i++)
         aset_add(&c.entries, a->funcs[i].entry);
     aset_finish(&c.entries);

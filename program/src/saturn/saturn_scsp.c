@@ -9,6 +9,7 @@
  * The 68000 level of a source is SCILV2:SCILV1:SCILV0 at the source's bit (bits 7 and above share
  * bit 7). The 68000 takes them as autovectored interrupts. */
 #include "core/log.h"
+#include "core/thread.h"
 #include "saturn/saturn.h"
 
 #include <math.h>
@@ -490,8 +491,11 @@ static void mix_sample(saturn *m)
             cd->cdda_r++;
         }
     }
-    if (p->dsp_steps)
+    if (p->dsp_steps) {
+        uint64_t t0 = m->prof ? sbpc_now_ns() : 0;
         dsp_run(m);
+        if (m->prof) m->prof_ns[PROF_SOUND_DSP] += sbpc_now_ns() - t0;
+    }
     {   /* effect returns: EFREG 0-15 with EFSDL/EFPAN of slots 0-15 (DSP off: nothing), EXTS L/R with
          * those of slots 16-17 (the USA driver: full level, hard left / hard right) */
         int32_t el = 0, er = 0;
@@ -688,6 +692,13 @@ static void tick_sample(saturn *m)
     raise(m, bits);
 }
 
+static void run_sound_cpu(saturn *m, int cycles)
+{
+    uint64_t t0 = m->prof ? sbpc_now_ns() : 0;
+    m68k_run(&m->scsp.cpu, cycles);
+    if (m->prof) m->prof_ns[PROF_SOUND_CPU] += sbpc_now_ns() - t0;
+}
+
 void scsp_run_line(saturn *m, double lines_per_sec)
 {
     scsp_state *p = &m->scsp;
@@ -703,9 +714,9 @@ void scsp_run_line(saturn *m, double lines_per_sec)
         for (int i = 0; i < n; i++) {
             tick_sample(m);
             if (p->cpu_on)
-                m68k_run(&p->cpu, cyc / n + (i == n - 1 ? cyc % n : 0));
+                run_sound_cpu(m, cyc / n + (i == n - 1 ? cyc % n : 0));
         }
         if (n == 0 && p->cpu_on)
-            m68k_run(&p->cpu, cyc);
+            run_sound_cpu(m, cyc);
     }
 }

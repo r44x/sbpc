@@ -184,9 +184,18 @@ typedef struct saturn {
     int wide_extra;           /* widescreen: extra pixels drawn left and right of a 320/352 picture (0 = off) */
     int render_extra;         /* what the last saturn_render() actually added per side (0 in hi-res/8-bit modes) */
     uint64_t monitor_seen;    /* widescreen: the last frame NBG0 was hidden behind the Bomber Stadium monitor + 1 */
+    int stage_edge[4][2];     /* widescreen, Normal Game: layer i's art edge on each side (0 left, 1 right), see
+                                 saturn_vdp2.c "stage sides" */
+    uint8_t stage_row[4][2][256];   /* what each 8-line map row shows in that side (STAGE_ROW_*) */
+    uint64_t stage_sig[4];    /* what layer i's sides were read from: its registers and map (0: not read) */
     int fb_xoff[2];           /* the widescreen shift frame buffer i was drawn with: switching 4:3/16:9 while the
                                  game is paused (overlay open) must not move the sprites already drawn */
     bool fb_erase_pending;    /* FBCR erase request (manual erase/write mode) */
+    bool prof;                /* developer (SBPC_FRAME_TIMES): time each part of the machine into prof_ns */
+    uint64_t idle_lines;      /* scanlines the master's idle wait was skipped in (saturn.c, idle_hook) */
+    bool idle_armed;          /* idle_hook ended this line's slice */
+    uint32_t idle_pc, idle_tick_seen;   /* where the master stopped after it, and the tick then (0: not idle) */
+    uint64_t prof_ns[8];      /* PROF_*: host nanoseconds spent, summed until the reader clears them */
     int vdp1_cmds;            /* commands executed in the last draw (diagnostics) */
     uint64_t vdp1_ccmode[8];  /* drawn commands by CMDPMOD colour calculation (diagnostics) */
     uint64_t vdp1_mesh;       /* drawn commands with mesh on (diagnostics) */
@@ -250,6 +259,8 @@ void saturn_report(saturn *m, FILE *f);
 /* Video: renders the current VDP2+VDP1 state to 0xAARRGGBB pixels. `out` must hold 704*512 words;
  * the picture size goes to w and h. */
 void saturn_render(saturn *m, uint32_t *out, int *w, int *h);
+/* The game is in the Normal Game (widescreen: its stages' sides are drawn from the stage map). */
+bool saturn_normal_game(const saturn *m);
 
 /* ---- internal (shared between the saturn_*.c files) ------------------------------------------ */
 void scu_raise(saturn *m, int bit);
@@ -295,6 +306,8 @@ void saturn_backup_flush(saturn *m);
 bool bios_hle(saturn *m, sh2_state *s); /* true if s->pc was a BIOS address and was handled */
 
 void vdp1_draw(saturn *m);          /* run the command list now */
+enum { PROF_MASTER, PROF_SLAVE, PROF_SOUND_CPU, PROF_SOUND, PROF_SOUND_DSP, PROF_VDP1, PROF_OTHER, PROF_COUNT };
+extern const char *const PROF_NAMES[PROF_COUNT];
 void vdp1_frame_end(saturn *m);     /* V-blank-out: frame buffer swap / erase */
 void vdp1_fbcr_write(saturn *m);
 uint8_t *vdp1_display_fb(saturn *m);

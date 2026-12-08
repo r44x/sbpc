@@ -5,6 +5,7 @@ may be committed (it all lands in recompiled/deep-test, which git ignores).
     python program/scripts/deep_test.py                 run everything, compare with the baseline
     python program/scripts/deep_test.py --accept        also make this run the new baseline
     python program/scripts/deep_test.py --only eur,jpn --scenarios battle,master
+    python program/scripts/deep_test.py --stages all    also every Normal Game stage in 16:9 (warped to)
 
 For each version found in the games folder (one disc each) it:
   1. copies the built programs (builds/ by default) to <out>/bin, so a running builds\\sbpc.exe is never
@@ -97,6 +98,25 @@ def input_string(events):
     return ','.join('%d-%d:%04X' % (a, b, m) for a, b, m in sorted(events))
 
 
+# ---- stage warp --------------------------------------------------------------------------------------------
+# The Normal Game keeps the world and the stage (both from 0) in two bytes of high work RAM; written while the
+# route goes through the menus, the game starts at that stage (found by comparing RAM between stages 1-1 and 1-2
+# and the world 2 cheat; the address is in the code's literal pools next to address + 1). The Japanese demo
+# has no warp.
+STAGE_ADDR = {'usa': 0x060C029C, 'eur': 0x060BFDFC, 'jpn': 0x060C0FEC}
+# stages per world, the bosses last (world 5 ends with two)
+STAGES = {1: 7, 2: 9, 3: 9, 4: 10, 5: 10}
+# warped to in every run: one stage per world (1-6: its arena crosses the 4:3 edge)
+DEFAULT_WARPS = [(1, 6), (2, 1), (3, 1), (4, 1), (5, 1)]
+WARPS = list(DEFAULT_WARPS)
+
+
+def warp_poke(ver, world, stage, last):
+    a = STAGE_ADDR[ver]
+    first = 1300 if FAMILY[ver] == 'west' else 1700
+    return ','.join('%d:%08X=%X,%d:%08X=%X' % (f, a, world - 1, f, a + 1, stage - 1) for f in range(first, last, 25))
+
+
 # The Saturn clock every run starts from: 2026-11-27 12:00 UTC.
 RTC = '1795780800'
 
@@ -130,6 +150,10 @@ def scenarios():
         'battle-mecha': (5400, 300, 2400, lambda fam: route(fam, 'battle') + extras_picks(fam) + play_pattern(4200, 5400),
                          {'SBPC_EXTRAS_ON': '1'}, ['usa', 'eur', 'jpn', 'jdemo']),
     }
+    # a stage of the Normal Game in 16:9, warped to; the stage start and some seconds of it
+    for w, st in WARPS:
+        s['stage-%d-%d' % (w, st)] = (3900, 300, 3300, lambda fam: route(fam, 'normal'),
+                                      {'SBPC_WIDE': '53', 'WARP': (w, st)}, list(STAGE_ADDR))
     return s
 
 
@@ -307,6 +331,9 @@ def run_version(ver, disc, args, out):
             if f.startswith('frame_') and f.endswith('.png'):
                 os.remove(os.path.join(logs, f))
         e = dict(env)
+        warp = e.pop('WARP', None)
+        if warp:
+            e['SBPC_POKE'] = warp_poke(ver, warp[0], warp[1], frames)
         if e.pop('EXTRAS', None) is None:
             e['SBPC_NO_EXTRAS'] = '1'   # imported extras stay out of every other scenario
         e['SBPC_RTC'] = RTC   # the game reads the clock (Normal Game's starting hearts depend on it)
@@ -445,8 +472,18 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'recompiled', 'deep-test'))
     ap.add_argument('--only', help='versions, e.g. usa,jpn')
     ap.add_argument('--scenarios', help='scenarios, e.g. intro,battle')
+    ap.add_argument('--stages', help='Normal Game stages to warp to in 16:9 besides %s: "all" or e.g. 2-3,5-9'
+                    % ','.join('%d-%d' % w for w in DEFAULT_WARPS))
     ap.add_argument('--accept', action='store_true', help='make this run the baseline')
     args = ap.parse_args()
+    if args.stages:
+        extra = [(w, st) for w in STAGES for st in range(1, STAGES[w] + 1)] if args.stages == 'all' else                 [tuple(int(x) for x in t.split('-')) for t in args.stages.split(',')]
+        for w, st in extra:
+            if w not in STAGES or not 1 <= st <= STAGES[w]:
+                print('no stage %d-%d (worlds 1-5; %s stages)' % (w, st, ', '.join(map(str, STAGES.values()))))
+                return 2
+            if (w, st) not in WARPS:
+                WARPS.append((w, st))
     args.scenarios = set(args.scenarios.split(',')) if args.scenarios else None
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)

@@ -6,7 +6,7 @@
 
 #include "sh2_state.h"
 
-#define SBPC_MODULE_ABI 2
+#define SBPC_MODULE_ABI 3
 
 typedef void (*sbpc_fn)(sh2_state *s);
 
@@ -34,6 +34,9 @@ typedef struct {
      * interpreter takes over at that address. */
     const uint32_t *epoch;
     int (*verify)(sh2_state *s, const sbpc_code *c, uint32_t *ok);
+    /* Called where the game may be waiting with nothing to do (a version's idle call, see versions.h):
+     * the runtime may end the time slice there, the cycles counted as spent. */
+    void (*idle)(sh2_state *s);
 } sbpc_rt;
 
 #define SBPC_BAD 0x80000000u

@@ -45,24 +45,36 @@ static const game_module JPN_MODULES[] = {
     {"kernel", NULL, 0, 0, "game kernel (1st read file /0KRNL.BIN)", JPN_KERNEL_HINTS, COUNT(JPN_KERNEL_HINTS)},
 };
 
+/* The kernel's tasks (USA/Europe; Japan 0x3F94 further on). The scheduler (0x06006BE4) picks the next of 18 tasks
+ * (88 bytes each: a wait word at +0, 1 = ready, a byte at +80) and keeps it in 0x26006020; a task gives the CPU
+ * back with yield(n) (0x06006D36), waiting n - 1 VBlank ticks (0x06006B9C counts the wait words down when the
+ * counter 0x26006038 moves). The main loop (0x0600623A) checks the pad for the reset buttons (0x060062BC) and
+ * calls yield(1) at 0x060062A0, about 420 times a frame: the others yield(2), once a frame (stage 1-6, frames
+ * 3890-3900, SBPC_WATCHPC=06006D36). The count it keeps of those calls (0x26006170) is read nowhere else. */
+/* The mode word: the scene loader reads it (mov.l of its address at USA 0x0600AECE, Europe 0x0600AEC2, Japan
+ * 0x0600F176, then mov.w @r3,r0; extu.w r0,r0; cmp/eq #1,r0) and picks the scene by it. */
 /* To add a version: run `sbpc --cli identify <file.cue>` on a good dump (ideally Redump-verified)
  * and copy the printed product, version and data SHA-1 here. */
 const game_version GAME_VERSIONS[] = {
     {"usa", "Saturn Bomberman (USA)", "MK-81070", "V1.003",
      "65a3bfeb654e5b3bb0f47105185298a62f50000e",
-     "b95102652aac11a2ffd0460edd7972dc69df6643", 30, USA_MODULES, COUNT(USA_MODULES), 10, 0, "saturn-bomberman-usa"},
+     "b95102652aac11a2ffd0460edd7972dc69df6643", 30, USA_MODULES, COUNT(USA_MODULES), 10, 0, "saturn-bomberman-usa", 0x06006158,
+     0x060062A0, 0x26006038, 0x060BD050, 0x060BC190, 0x26006020},
     {"eur", "Saturn Bomberman (Europe)", "MK-81070", "V1.000",
      "540c983bccea487f1f5aa602505fc2690f971eb2",
-     "36d1cb71d4eb330dcaddd78d38477de074ed2143", 30, EUR_MODULES, COUNT(EUR_MODULES), 10, 1, "saturn-bomberman-europe"},
+     "36d1cb71d4eb330dcaddd78d38477de074ed2143", 30, EUR_MODULES, COUNT(EUR_MODULES), 10, 1, "saturn-bomberman-europe", 0x06006158,
+     0x060062A0, 0x26006038, 0x060BCBB0, 0x060BBCF0, 0x26006020},
     {"jpn", "Saturn Bomberman (Japan)", "T-14302G", "V1.000",
      "09a5d7e2620c147a7b0d86d08d6ff111b5d19132",
-     "", 30, JPN_MODULES, COUNT(JPN_MODULES), 10, 0, "saturn-bomberman-japan"},
+     "", 30, JPN_MODULES, COUNT(JPN_MODULES), 10, 0, "saturn-bomberman-japan", 0x0600A0F8,
+     0x0600A240, 0x2600A038, 0x060BDDAC, 0x060BCEEC, 0x2600A020},
     /* Japan demo (header date 1996-03-22, same product and version as the retail disc): PROGRAM.BIN, the
      * music and the movies are byte for byte the retail ones; only 176 bytes of the kernel differ (0x06031E7A-
      * 0x0603202D), so the retail layout and hints apply. */
     {"jdemo", "Saturn Bomberman (Japan) (Demo)", "T-14302G", "V1.000",
      "f79955c8d555841d66e58331e58bdc88540257e3",
-     "", 30, JPN_MODULES, COUNT(JPN_MODULES), 10, 0, "saturn-bomberman-japan-demo"},
+     "", 30, JPN_MODULES, COUNT(JPN_MODULES), 10, 0, "saturn-bomberman-japan-demo", 0x0600A0F8,
+     0x0600A240, 0x2600A038, 0x060BDDAC, 0x060BCEEC, 0x2600A020},
 };
 
 const int GAME_VERSION_COUNT = COUNT(GAME_VERSIONS);

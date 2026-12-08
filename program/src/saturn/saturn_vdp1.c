@@ -5,6 +5,7 @@
  * Not yet: gouraud shading, shadow / half-luminance / half-transparent, mesh, end-code line stop.
  * Those draw as plain replacement. */
 #include "core/log.h"
+#include "core/thread.h"
 #include "saturn/saturn.h"
 
 #include <stdlib.h>
@@ -93,6 +94,10 @@ typedef struct {
     uint8_t *fb;                        /* where to draw */
     const uint8_t *vram;                /* textures from here */
     bool stats;                         /* count commands in the machine's diagnostics */
+    /* widescreen Normal Game: the quads' boxes (measure pass), then which of them are drawn (see vdp1_draw) */
+    bool measure;
+    int nquad;
+    struct quad_box *boxes;
     /* current command */
     uint16_t pmod, colr;
     uint32_t src;                       /* texture address in VDP1 VRAM */
@@ -105,6 +110,8 @@ static void put(gctx *g, int x, int y, uint16_t val)
     /* widescreen: a full-width system clip is widened by xoff on each side, so sprites can be drawn
      * into the side areas (the game itself still thinks in 320/352 wide coordinates) */
     int wide = g->xoff && g->sx2 >= 319 ? g->xoff : 0;
+    if (g->measure)                     /* vdp1_draw's measuring pass draws nothing */
+        return;
     if (x < -wide || y < 0 || x > g->sx2 + wide || y > g->sy2)
         return;
     if (g->uclip_on) {
@@ -130,6 +137,7 @@ static void put(gctx *g, int x, int y, uint16_t val)
 
 static int iabs(int v) { return v < 0 ? -v : v; }
 static int imax(int a, int b) { return a > b ? a : b; }
+static int imin(int a, int b) { return a < b ? a : b; }
 
 /* Texel (u,v) -> colour value for the frame buffer; returns false if transparent. */
 static bool texel(gctx *g, int u, int v, uint16_t *out)
@@ -204,6 +212,10 @@ static void span(int a, int d, int mlen, int lo, int hi, int *j0, int *j1)
 #undef SPAN_AT
 }
 
+/* Widescreen Normal Game: a sprite or polygon's bounding box, and whether it is drawn. */
+#define MAX_QUADS 4096
+typedef struct quad_box { int x0, y0, x1, y1; bool shown; } quad_box;
+
 /* Textured (tex != 0) or flat quad with corners A B C D in order. */
 static void draw_quad(gctx *g, const pt q[4], bool tex, bool hflip, bool vflip)
 {
@@ -212,6 +224,22 @@ static void draw_quad(gctx *g, const pt q[4], bool tex, bool hflip, bool vflip)
     /* only the steps that land in the system clip area: a sprite zoomed far past the screen (the stage select's
        stadium as it opens, 2026-12-07) otherwise costs every one of its off-screen points */
     int wide = g->xoff && g->sx2 >= 319 ? g->xoff : 0, xmin = -wide, xmax = g->sx2 + wide;
+    if (g->boxes) {   /* a Normal Game stage in 16:9: only the objects that reach into the 4:3 picture */
+        int k = g->nquad++;
+        if (k < MAX_QUADS) {
+            quad_box *b = &g->boxes[k];
+            if (g->measure) {
+                b->x0 = b->x1 = q[0].x; b->y0 = b->y1 = q[0].y;
+                for (int c = 1; c < 4; c++) {
+                    b->x0 = imin(b->x0, q[c].x); b->x1 = imax(b->x1, q[c].x);
+                    b->y0 = imin(b->y0, q[c].y); b->y1 = imax(b->y1, q[c].y);
+                }
+                b->shown = !wide || (b->x1 >= 0 && b->x0 <= g->sx2);
+                return;
+            }
+            if (!b->shown) return;
+        } else if (g->measure) return;
+    }
     for (int i = 0; i <= n; i++) {
         pt l = {n ? q[0].x + (q[3].x - q[0].x) * i / n : q[0].x, n ? q[0].y + (q[3].y - q[0].y) * i / n : q[0].y};
         pt r = {n ? q[1].x + (q[2].x - q[1].x) * i / n : q[1].x, n ? q[1].y + (q[2].y - q[1].y) * i / n : q[1].y};
@@ -233,6 +261,50 @@ static void draw_quad(gctx *g, const pt q[4], bool tex, bool hflip, bool vflip)
                 c = g->colr;
             }
             put(g, x, y, c);
+        }
+    }
+}
+
+/* ---- widescreen: sprites the game cut at their left edge (Normal Game) ----
+ * Some stage art is one half of a symmetric object, drawn by the game from just inside the 4:3 picture's left
+ * edge, the rest being out of a TV's sight. In 16:9 that cut shows; for the textures listed here the columns
+ * left of the texture are its own right end mirrored at its axis, so the object closes where it would. Textures
+ * are recognised by a hash of their bytes in VDP1 VRAM, not their address, so any version with the same art matches. */
+static const struct {
+    uint32_t hash;                      /* FNV-1a of the texture's bytes */
+    uint16_t tw, th;
+    int16_t axis;                       /* column u left of the texture shows column axis - u */
+} sprite_mirror[] = {
+    /* stage 1-2's carousel, its five frames as it turns: drawn 40 pixels left of the edge, it closes at 50 */
+    {0x312A10EEu, 80, 40, 63}, {0xFE56D038u, 80, 40, 63}, {0xB981EAB4u, 80, 40, 63},
+    {0x59A87C1Eu, 80, 40, 63}, {0xF3DB7993u, 80, 40, 63},
+};
+
+static uint32_t texture_hash(const gctx *g)
+{
+    uint32_t n = (uint32_t)(g->tw * g->th), h = 2166136261u;
+    if (g->cmode <= 1) n /= 2; else if (g->cmode > 4) n *= 2;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ g->vram[(g->src + i) & 0x7FFFF]) * 16777619u;
+    return h;
+}
+
+/* A normal sprite at (x, y), unflipped, reaching into the 4:3 picture from its left side area. */
+static void sprite_extend(gctx *g, int x, int y)
+{
+    int wide = g->xoff && g->sx2 >= 319 ? g->xoff : 0;
+    uint32_t h;
+    size_t k;
+    if (x >= 0 || x <= -wide || x + g->tw <= 0) return;
+    h = texture_hash(g);
+    for (k = 0; k < sizeof sprite_mirror / sizeof sprite_mirror[0]; k++)
+        if (sprite_mirror[k].hash == h && sprite_mirror[k].tw == g->tw && sprite_mirror[k].th == g->th) break;
+    if (k == sizeof sprite_mirror / sizeof sprite_mirror[0]) return;
+    for (int u = -1; x + u >= -wide; u--) {
+        int su = sprite_mirror[k].axis - u;
+        if (su < 0 || su >= g->tw) continue;
+        for (int v = 0; v < g->th; v++) {
+            uint16_t c;
+            if (texel(g, su, v, &c)) put(g, x + u, y + v, c);
         }
     }
 }
@@ -270,6 +342,7 @@ static void draw_command(gctx *g, const uint8_t *c)
             q[0] = (pt){x, y}; q[1] = (pt){x + g->tw - 1, y};
             q[2] = (pt){x + g->tw - 1, y + g->th - 1}; q[3] = (pt){x, y + g->th - 1};
             draw_quad(g, q, true, hf, vf);
+            if (g->boxes && !g->measure && !hf && !vf) sprite_extend(g, x, y);
         }
         break;
     case 1: {                                   /* scaled sprite */
@@ -334,19 +407,13 @@ static void gctx_init(gctx *g, saturn *m, uint8_t *fb, const uint8_t *vram)
     g->ux2 = g->sx2; g->uy2 = g->sy2;
 }
 
-void vdp1_draw(saturn *m)
+/* Runs the command list once; returns the commands seen + 1. */
+static int vdp1_walk(gctx *g)
 {
-    const uint8_t *vr = m->vdp1_vram;
-    gctx g;
+    const uint8_t *vr = g->m->vdp1_vram;
     uint32_t addr = 0, ret = 0;
     bool have_ret = false;
     int count = 0;
-
-    gctx_init(&g, m, vdp1_draw_fb(m), m->vdp1_vram);
-    g.stats = true;
-    m->fb_field[m->fb_draw] = g.dil;
-    m->fb_xoff[m->fb_draw] = g.xoff;
-    m->vdp1_cmds = 0;
 
     while (count++ < 100000) {
         const uint8_t *c = vr + (addr & 0x7FFE0);
@@ -355,7 +422,7 @@ void vdp1_draw(saturn *m)
         if (ctrl & 0x8000)
             break;
         if (!(ctrl & 0x4000)) {                         /* not skipped */
-            draw_command(&g, c);
+            draw_command(g, c);
         }
         switch ((ctrl >> 12) & 3) {
         case 0: break;
@@ -370,6 +437,47 @@ void vdp1_draw(saturn *m)
         }
         addr = next;
     }
+    return count;
+}
+
+void vdp1_draw(saturn *m)
+{
+    gctx g;
+    int count;
+    uint64_t t0 = m->prof ? sbpc_now_ns() : 0;
+
+    gctx_init(&g, m, vdp1_draw_fb(m), m->vdp1_vram);
+    g.stats = true;
+    m->fb_field[m->fb_draw] = g.dil;
+    m->fb_xoff[m->fb_draw] = g.xoff;
+    m->vdp1_cmds = 0;
+
+    if (g.xoff && saturn_normal_game(m)) {
+        /* A Normal Game stage in 16:9: what lies wholly past the 4:3 picture (a cannon waiting there) is out of
+           sight on a TV, but an object reaching into it (the carousel at stage 1-2's top left, a train coming
+           in) is drawn whole. A first pass over the list measures every quad; quads touching one that is drawn
+           are drawn too, until nothing changes. */
+        static quad_box boxes[MAX_QUADS];
+        bool more = true;
+        g.measure = true; g.stats = false; g.boxes = boxes;
+        count = vdp1_walk(&g);
+        for (int n = imin(g.nquad, MAX_QUADS); more;) {
+            more = false;
+            for (int i = 0; i < n; i++) {
+                if (boxes[i].shown) continue;
+                for (int k = 0; k < n; k++)
+                    if (boxes[k].shown && boxes[i].x0 <= boxes[k].x1 + 1 && boxes[k].x0 <= boxes[i].x1 + 1 &&
+                        boxes[i].y0 <= boxes[k].y1 + 1 && boxes[k].y0 <= boxes[i].y1 + 1) {
+                        boxes[i].shown = more = true;
+                        break;
+                    }
+            }
+        }
+        gctx_init(&g, m, vdp1_draw_fb(m), m->vdp1_vram);
+        g.stats = true; g.boxes = boxes;
+    }
+    count = vdp1_walk(&g);
     LOGD(SUB_VDP1, "draw: %d commands", count - 1);
+    if (m->prof) m->prof_ns[PROF_VDP1] += sbpc_now_ns() - t0;
 }
 
