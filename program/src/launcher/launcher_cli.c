@@ -1483,8 +1483,8 @@ static int cmd_extract(const char *image, const char *cue_out)
         int64_t total = tr->index1 + tr->sectors;
         bool audio = !track_is_data(tr);
         FILE *bin;
-        snprintf(name, sizeof name, "%s (Track %02d).bin", base, t + 1);
-        if (!fs_join(path, dir, name) || !(bin = fs_open(path, "wb"))) {
+        int len = snprintf(name, sizeof name, "%s (Track %02d).bin", base, t + 1);
+        if (len < 0 || (size_t)len >= sizeof name || !fs_join(path, dir, name) || !(bin = fs_open(path, "wb"))) {
             fprintf(stderr, "can't write %s\n", name);
             fclose(cue);
             disc_close(&d);
