@@ -863,7 +863,8 @@ static void band_task(void *ctx, int b)
                 }
             }
             {
-                uint32_t c; int p;
+                /* sprite_pixel() leaves c unset for shadow dots, which never read it; GCC can't see that */
+                uint32_t c = 0; int p;
                 if (show_sprites &&
                     !(windows && win_hidden(wrp, wrp->ctl[4], gx, y, sw)) &&
                     sprite_pixel(m, x, y, hires, &c, &p) && p > 0) {
