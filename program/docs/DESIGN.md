@@ -59,7 +59,7 @@ Columns follow PCUP's version table (`PCUP/CLAUDE.md`, 2026-12-02): **ID** the d
 | Version | id | Product / version | Data-track SHA-1 | ID | Code | Confidence |
 |---|---|---|---|---|---|---|
 | USA (1997) | `usa` | MK-81070 V1.003 | `65a3bfeb654e5b3bb0f47105185298a62f50000e` | yes | not measured | 90%: every mode plays; shadow and NBG zoom drawn, every stage start healthy in the deep test, 3-9's line-scrolled floor drawn (2026-12-09); idle wait skipped (2026-12-08) |
-| Europe (1997, PAL) | `eur` | MK-81070 V1.000 | `540c983bccea487f1f5aa602505fc2690f971eb2` | yes | not measured | 90%: every mode plays; shadow and NBG zoom drawn, every stage start healthy in the deep test, 3-9's line-scrolled floor drawn (2026-12-09); idle wait skipped; 60 Hz by default (2026-12-08) |
+| Europe (1997, PAL) | `eur` | MK-81070 V1.000 | `540c983bccea487f1f5aa602505fc2690f971eb2` | yes | not measured | 92%: every mode plays; stage 3-9 confirmed in the game window by the user (2026-12-09); shadow and NBG zoom drawn, every stage start healthy in the deep test, 3-9's line-scrolled floor drawn (2026-12-09); idle wait skipped; 60 Hz by default (2026-12-08) |
 | Japan (1996-05-31) | `jpn` | T-14302G V1.000 | `09a5d7e2620c147a7b0d86d08d6ff111b5d19132` | yes | not measured | 90%: every mode plays; shadow and NBG zoom drawn, every stage start healthy in the deep test, 3-9's line-scrolled floor drawn (2026-12-09); idle wait skipped (2026-12-08) |
 | Japan Demo (1996-03-22) | `jdemo` | T-14302G V1.000 | `f79955c8d555841d66e58331e58bdc88540257e3` | yes | not measured | 95%: retail Japanese modules, demo time limit as designed (2026-12-02) |
 
