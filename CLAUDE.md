@@ -6,7 +6,7 @@ Layout: `SBPC/` is the repository. `program/` is SBPC itself (CMake, src, tests,
 
 ## Rules from the user
 
-- **Don't commit or push** unless the user asks. The remote is github.com/r44x/sbpc (`origin`, branch `main`); the first full commit was pushed on 2026-11-27.
+- **Always commit and push** every change to `main` when it's ready (PCUP rule, the user, 2026-12-09); tags and releases only when the user asks. The remote is github.com/r44x/sbpc (`origin`, branch `main`); the first full commit was pushed on 2026-11-27.
 - **No game data in the repo**, ever: no disc files, no extracted assets, no generated C. Addresses and hashes are fine.
 - **Dependencies:** SDL3 and TinyCC (submodules) only. Don't add libraries.
 - TinyCC stays a **separate executable** (`sbpc-tcc`): never link libtcc into `sbpc` (MIT vs LGPL).
