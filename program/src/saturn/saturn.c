@@ -718,7 +718,7 @@ static void run_cpu(saturn *m, sh2_state *s, int cycles)
 /* Diagnostics: VDP2 features the renderer doesn't draw yet, checked once per frame, so a long
  * scripted run shows which ones the game needs (and from which frame). See saturn_report. */
 static const char *const FEATURE_NAMES[] = {
-    "RBG0/RBG1 rotation", "line windows", "line/vertical-cell scroll", "NBG zoom", "mosaic", "shadow",
+    "RBG0/RBG1 rotation", "line windows", "vertical cell scroll", "NBG zoom", "mosaic", "shadow",
     "sprite shadow (normal/MSB)", "colour calc per-dot/MSB", "line colour screen", "extended colour calc",
     "VDP1 non-replace colour modes"};
 #define FEATURE_COUNT ((int)(sizeof FEATURE_NAMES / sizeof FEATURE_NAMES[0]))
@@ -736,7 +736,7 @@ static void vdp2_feature_survey(saturn *m)
     memset(on, 0, sizeof on);
     on[0] = (bgon & 0x30) != 0;
     on[1] = ((R(0xD8) | R(0xDC)) & 0x8000) != 0 && ((R(0xD0) | R(0xD2) | R(0xD4) | R(0xD6)) & 0x0A0A) != 0;
-    on[2] = R(0x9A) != 0;
+    on[2] = (R(0x9A) & 0x0101) != 0;   /* vertical cell scroll; line scroll and line zoom are drawn */
     on[3] = false;   /* NBG0/1 zoom is drawn (saturn_vdp2.c, nbg.zoomed) */
     on[4] = (R(0x22) & 0x1F) != 0;
     on[5] = false;   /* normal shadow is drawn (saturn_vdp2.c, g_spr_shadow) */

@@ -4,7 +4,8 @@
  * Windows: rectangle windows 0/1 and the sprite window, AND/OR logic, for NBG0-3, sprites and
  * colour calculation.
  * Special priority (SFPRMD) per cell and per dot; the line colour screen as the colour calculation partner (LNCLEN).
- * Not yet: rotation backgrounds (RBG0/1), line scroll, line windows, per-dot and
+ * NBG0/1 line scroll: per-line horizontal and vertical scroll and horizontal zoom from the line scroll table.
+ * Not yet: rotation backgrounds (RBG0/1), vertical cell scroll, line windows, per-dot and
  * colour-MSB colour calculation modes for NBG layers. Double-density interlace shows both fields
  * at once (448 lines; background layers are read line by line, sprites from the matching VDP1 field). */
 #include "saturn/saturn.h"
@@ -49,6 +50,17 @@ static bool cram_msb(const saturn *m, uint32_t idx)
 
 /* ---- scroll layers --------------------------------------------------------------------------------- */
 
+#define LS_LINES 512   /* line scroll entries kept per layer: every line of the tallest picture */
+
+static uint32_t vl(const saturn *m, uint32_t a) { return (uint32_t)vw(m, a) << 16 | vw(m, a + 2); }
+
+/* A line scroll table value in 1/256ths: bits 26-8 of the longword, signed (11 integer and 8 fraction bits). */
+static int32_t ls_fixed(uint32_t v)
+{
+    v = (v >> 8) & 0x7FFFF;
+    return (int32_t)(v ^ 0x40000) - 0x40000;
+}
+
 typedef struct {
     bool on, bitmap, two_word, big_char, trans_on;
     int ccn, prio, bmw, bmh;
@@ -61,6 +73,12 @@ typedef struct {
        scroll + x * increment, in 1/256ths with the scroll's fraction (SCXDN/SCYDN, bits 15:8) */
     bool zoomed;
     int zx, zy, scx8, scy8;
+    /* NBG0/1 line scroll (SCRCTL, the table at LSTA0/LSTA1), per screen line: added to the horizontal scroll,
+       the vertical scroll (replacing y * increment, when on) and the horizontal increment, all in 1/256ths.
+       Stage 3-9 (the world 3 boss) draws its desert floor in perspective this way. */
+    bool ls, ls_y_on;
+    int32_t ls_x8[LS_LINES], ls_y8[LS_LINES];
+    int16_t ls_zx[LS_LINES];
     int pal_off;              /* CRAM offset in colours */
     uint16_t supp;            /* PNC supplement bits 9:0 */
     bool cnsm;
@@ -123,6 +141,26 @@ static void setup(const saturn *m, nbg *n, int i)
         n->zoomed = n->zx != 0x100 || n->zy != 0x100;
         n->scx8 = n->scx << 8 | rg(m, b + 2) >> 8;
         n->scy8 = n->scy << 8 | rg(m, b + 6) >> 8;
+        {   /* line scroll: SCRCTL bits 1 (horizontal), 2 (vertical), 3 (line zoom), 5-4 (lines per entry: 1, 2, 4,
+             * 8), NBG1 in the high byte; each entry holds the enabled values in that order, a longword each */
+            int ctl = (rg(m, 0x9A) >> (i * 8)) & 0x3F;
+            bool lx = (ctl & 2) != 0, ly = (ctl & 4) != 0, lz = (ctl & 8) != 0;
+            if (lx || ly || lz) {
+                uint32_t base = ((uint32_t)(rg(m, 0xA0 + i * 4) & 7) << 16 | rg(m, 0xA2 + i * 4)) * 2;
+                uint32_t stride = 4u * (uint32_t)(lx + ly + lz);
+                int lss = (ctl >> 4) & 3;
+                n->ls = true;
+                n->ls_y_on = ly;
+                for (int y = 0; y < LS_LINES; y++) {
+                    uint32_t e = base + (uint32_t)(y >> lss) * stride;
+                    n->ls_x8[y] = lx ? ls_fixed(vl(m, e)) : 0;
+                    if (lx) e += 4;
+                    n->ls_y8[y] = ly ? ls_fixed(vl(m, e)) : 0;
+                    if (ly) e += 4;
+                    n->ls_zx[y] = (int16_t)(lz ? (int)((vl(m, e) >> 8) & 0x7FF) : n->zx);
+                }
+            }
+        }
     }
     uint16_t pr = rg(m, i < 2 ? 0xF8 : 0xFA);
     n->prio = (pr >> ((i & 1) * 8)) & 7;
@@ -147,7 +185,13 @@ static bool nbg_pixel(const saturn *m, const nbg *n, int x, int y, uint32_t *col
 {
     int sx = x + n->scx, sy = y + n->scy;
     uint32_t cellbytes;
-    if (n->zoomed) {   /* floor(v / 256), x can be negative in the 16:9 sides */
+    if (n->ls) {   /* this line's own scroll and increment */
+        int ly = y < 0 ? 0 : y >= LS_LINES ? LS_LINES - 1 : y;
+        int vx = n->scx8 + n->ls_x8[ly] + x * n->ls_zx[ly];
+        int vy = n->ls_y_on ? n->scy8 + n->ls_y8[ly] : n->scy8 + y * n->zy;
+        sx = vx >= 0 ? vx >> 8 : -((255 - vx) >> 8);
+        sy = vy >= 0 ? vy >> 8 : -((255 - vy) >> 8);
+    } else if (n->zoomed) {   /* floor(v / 256), x can be negative in the 16:9 sides */
         int vx = n->scx8 + x * n->zx, vy = n->scy8 + y * n->zy;
         sx = vx >= 0 ? vx >> 8 : -((255 - vx) >> 8);
         sy = vy >= 0 ? vy >> 8 : -((255 - vy) >> 8);
@@ -748,7 +792,7 @@ static void stage_scan(saturn *m, const nbg *bg, int W, int ext)
         uint64_t sig = stage_signature(m, &bg[i], W, ext);
         if (sig == m->stage_sig[i]) continue;
         m->stage_sig[i] = sig;
-        if (bg[i].zoomed) {   /* zoomed (stage 5-1's NBG1 at half size): its map as it is */
+        if (bg[i].zoomed || bg[i].ls) {   /* zoomed (stage 5-1's NBG1 at half size) or line-scrolled (3-9's floor): its map as it is */
             memset(m->stage_row[i], STAGE_ROW_PLAIN, sizeof m->stage_row[i]);
             m->stage_edge[i][0] = m->stage_edge[i][1] = MIRROR_NONE;
             continue;

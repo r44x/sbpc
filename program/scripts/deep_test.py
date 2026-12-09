@@ -106,8 +106,9 @@ def input_string(events):
 STAGE_ADDR = {'usa': 0x060C029C, 'eur': 0x060BFDFC, 'jpn': 0x060C0FEC}
 # stages per world, the bosses last (world 5 ends with two)
 STAGES = {1: 7, 2: 9, 3: 9, 4: 10, 5: 10}
-# warped to in every run: one stage per world (1-6: its arena crosses the 4:3 edge)
-DEFAULT_WARPS = [(1, 6), (2, 1), (3, 1), (4, 1), (5, 1)]
+# warped to in every run: one stage per world (1-6: its arena crosses the 4:3 edge), and 3-9 (the world 3 boss:
+# its desert floor is drawn with NBG1 line scroll)
+DEFAULT_WARPS = [(1, 6), (2, 1), (3, 1), (3, 9), (4, 1), (5, 1)]
 WARPS = list(DEFAULT_WARPS)
 
 

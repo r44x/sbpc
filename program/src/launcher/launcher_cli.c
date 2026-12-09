@@ -157,6 +157,19 @@ static int g_wmem_last = -1, g_wmem_n;
 static saturn *g_wm;
 static uint32_t g_ring[64];
 static unsigned g_ring_pos;
+/* SBPC_DUMP_AT: whether frame is one of the comma-separated frames */
+static bool dump_frame(const char *list, uint64_t frame)
+{
+    while (list && *list) {
+        char *end;
+        unsigned long f = strtoul(list, &end, 10);
+        if (end == list) return false;
+        if ((uint64_t)f == frame) return true;
+        list = *end == ',' ? end + 1 : NULL;
+    }
+    return false;
+}
+
 static void watch_probe(sh2_state *s)
 {
     if (s->id == 0)
@@ -1269,8 +1282,9 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
             saturn_render(m, fpix, &fw, &fh);
             ft_render += sbpc_now_ns() - t;
         }
-        if (getenv("SBPC_DUMP_AT") && (unsigned long)m->frame == strtoul(getenv("SBPC_DUMP_AT"), NULL, 10)) {
-            /* developer: SBPC_DUMP_AT=frame writes low and high work RAM (2 MB) to wram_<frame>.bin in the logs */
+        if (getenv("SBPC_DUMP_AT") && dump_frame(getenv("SBPC_DUMP_AT"), m->frame)) {
+            /* developer: SBPC_DUMP_AT=frame[,frame...] writes low and high work RAM (2 MB) and the video
+             * memories below to wram_<frame>.bin in the logs */
             char dp[SBPC_PATH_MAX], dn[64];
             FILE *df;
             snprintf(dn, sizeof dn, "wram_%u.bin", (unsigned)m->frame);
@@ -1279,6 +1293,8 @@ static int cmd_boot(const char *cue, int frames, const char *shot, int shot_ever
                 fwrite(m->wram_h, 1, 0x100000, df);
                 fwrite(m->vdp1_vram, 1, 0x80000, df);   /* then VDP1 VRAM (512 KB) */
                 fwrite(m->vdp2_cram, 1, 0x1000, df);    /* then VDP2 CRAM (4 KB) */
+                fwrite(m->vdp2_vram, 1, 0x80000, df);   /* then VDP2 VRAM (512 KB) */
+                fwrite(m->vdp2_regs, 1, 0x200, df);     /* then the VDP2 registers (512 bytes) */
                 if (m->cart_ram) fwrite(m->cart_ram, 1, 0x100000, df);
                 fclose(df);
             }
